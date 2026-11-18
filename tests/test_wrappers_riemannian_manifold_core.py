@@ -1,7 +1,7 @@
 import pytest
 
 import ngsdiffgeo as dg
-from netgen.occ import unit_cube, unit_square
+from netgen.occ import Box, OCCGeometry, Pnt, Y, Z, unit_cube, unit_square
 from ngsolve import (
     BND,
     CF,
@@ -148,6 +148,43 @@ def test_volume_forms_vectors_3d(interpolate):
     # TODO: test tangent
 
     return
+
+
+@pytest.mark.parametrize(
+    "property_name, variance",
+    [("G_F_inv", "00"), ("G_E", "11"), ("G_E_inv", "00")],
+)
+def test_submanifold_metric_bindings(property_name, variance):
+    cube = Box(Pnt(0, 0, 0), Pnt(1, 1, 1))
+    face = cube.faces.Min(Z)
+    face.name = "metric-face"
+    face.edges.Min(Y).name = "metric-edge"
+    mesh = Mesh(OCCGeometry(cube).GenerateMesh(maxh=0.6))
+    metric = CF((3, 1, 0.5, 1, 4, 0.75, 0.5, 0.75, 5), dims=(3, 3))
+    manifold = dg.RiemannianManifold(metric)
+
+    if property_name == "G_F_inv":
+        region = mesh.Boundaries("metric-face")
+        # The restriction to z=0 is the xy block, with determinant 11.
+        expected = CF((4, -1, 0, -1, 3, 0, 0, 0, 0), dims=(3, 3)) / 11
+    else:
+        region = mesh.BBoundaries("metric-edge")
+        # The edge y=z=0 has Euclidean unit tangent e_x and metric length √3.
+        normalization = sqrt(3)
+        if property_name == "G_E":
+            covector = CF((3, 1, 0.5)) / normalization
+            expected = OuterProduct(covector, covector)
+        else:
+            tangent = CF((1, 0, 0)) / normalization
+            expected = OuterProduct(tangent, tangent)
+
+    value = getattr(manifold, property_name)
+    assert isinstance(value, dg.TensorField)
+    assert tuple(value.dims) == (3, 3)
+    assert value.covariant_indices == variance
+    assert Integrate(CF(1), mesh, definedon=region) == pytest.approx(1)
+    error = value.coef - expected
+    assert Integrate(InnerProduct(error, error), mesh, definedon=region) < 1e-24
 
 
 def test_normal_sign_flips_boundary_normal():
