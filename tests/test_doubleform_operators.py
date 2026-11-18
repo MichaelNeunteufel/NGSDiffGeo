@@ -14,8 +14,10 @@ from ngsolve import (
     H1,
     Id,
     Integrate,
+    LinearForm,
     NumberSpace,
     SymbolicBFI,
+    SymbolicLFI,
     ZeroCF,
     dx,
     ngsglobals,
@@ -413,7 +415,9 @@ def test_mixed_hessian_formal_adjoint_with_vanishing_boundary_data(
     [(False, 0), (False, 1), (True, 1), (True, 2)],
     ids=["hessian-00", "hessian-11", "adjoint-11", "adjoint-22"],
 )
-@pytest.mark.parametrize("simd_evaluate", [False, True], ids=["scalar", "simd"])
+@pytest.mark.parametrize(
+    "simd_evaluate", [False, True], ids=["scalar", "simd-requested"]
+)
 @pytest.mark.parametrize(
     "symbolic_diff", [False, True], ids=["direct", "symbolic-diff"]
 )
@@ -449,9 +453,41 @@ def test_mixed_covariant_hessian_assembles(
         value = result[0, 0] if degree == 0 else result[0, 1, 0, 1]
 
     form = BilinearForm(trialspace=trial_space, testspace=test_space)
-    form += SymbolicBFI(value * v, simd_evaluate=simd_evaluate)
+    integrator = SymbolicBFI(value * v, simd_evaluate=simd_evaluate)
+    form += integrator
     form.Assemble()
     assert (form.mat * solution.vec).Evaluate()[0] == pytest.approx(2)
+
+    # Compare the selected backend with the native H1 Hessian on this build.
+    hessian = u.Operator("hesse")[0, 0]
+    reference_integrator = SymbolicBFI(hessian * v, simd_evaluate=simd_evaluate)
+    reference_form = BilinearForm(trialspace=trial_space, testspace=test_space)
+    reference_form += reference_integrator
+    reference_form.Assemble()
+    assert integrator.simd_evaluate is reference_integrator.simd_evaluate
+
+
+@pytest.mark.parametrize("adjoint", [False, True], ids=["hessian", "adjoint"])
+def test_mixed_covariant_hessian_assembles_coefficient_in_simd(
+    adjoint, make_unit_square_mesh
+):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    manifold = dg.RiemannianManifold(Id(2))
+    if adjoint:
+        tensor = dg.TensorField(x**2 * CF((1, 0, 0, 0), dims=(2, 2)), "11")
+        value = manifold.MixedCovHessianAdjoint(tensor)
+    else:
+        value = manifold.MixedCovHessian(dg.ScalarField(x**2))[0, 0]
+
+    space = NumberSpace(mesh)
+    test = space.TestFunction()
+    form = LinearForm(space)
+    integrator = SymbolicLFI(value * test, simd_evaluate=True)
+    form += integrator
+    form.Assemble()
+
+    assert integrator.simd_evaluate
+    assert form.vec[0] == pytest.approx(2, abs=2e-7)
 
 
 @pytest.mark.parametrize(

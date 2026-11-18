@@ -91,8 +91,10 @@ def test_covinc_linear_regression_and_quadratic_normalization(simd):
         difference = result - reference
         assert ng.sqrt(ng.Integrate(ng.InnerProduct(difference, difference), mesh)) < 3e-8
         linear = ng.LinearForm(space)
-        linear += ng.SymbolicLFI(result[2, 2] * test, simd_evaluate=simd)
+        integrator = ng.SymbolicLFI(result[2, 2] * test, simd_evaluate=simd)
+        linear += integrator
         linear.Assemble()
+        assert integrator.simd_evaluate is simd
         assert sum(linear.vec.FV().NumPy()) == pytest.approx(expected, abs=3e-8)
 
 

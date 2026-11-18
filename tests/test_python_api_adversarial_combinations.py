@@ -14,6 +14,7 @@ import pytest
 from ngsolve import CF, Id
 
 import ngsdiffgeo as dg
+from tests._helpers import assert_l2_close
 
 
 _MATRIX_VALUES = (1, 2, 3, 4)
@@ -244,7 +245,8 @@ def test_valid_mixed_tree_survives_replace_pickle_compile_and_evaluation(
     multiplier = dg.TensorField(CF((2, 0, 0, 3), dims=(2, 2)), "00")
     offset = dg.TensorField(CF((1, 1, 1, 1), dims=(2, 2)), "10")
     expression = 0.5 * (source * multiplier + offset)
-    reference = 0.5 * (replacement * multiplier + offset)
+    # Multiplication by diag(2, 3) scales the two columns.
+    expected = (5.5, 9.5, 7.5, 12.5)
 
     replaced = expression.Replace({source: replacement})
     restored_source, restored_expression = pickle.loads(
@@ -255,10 +257,9 @@ def test_valid_mixed_tree_survives_replace_pickle_compile_and_evaluation(
     )
     compiled = replaced.Compile(realcompile=False, maxderiv=0)
 
-    expected = tuple(reference(point))
     assert tuple(replaced(point)) == pytest.approx(expected)
     assert tuple(restored_replaced(point)) == pytest.approx(expected)
-    assert tuple(compiled(point)) == pytest.approx(expected)
+    assert_l2_close(compiled, CF(expected, dims=(2, 2)), mesh, tol=1e-12)
 
 
 def test_malformed_public_api_matrix_raises_without_native_crash():

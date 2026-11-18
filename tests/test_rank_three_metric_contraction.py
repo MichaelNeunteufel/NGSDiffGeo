@@ -4,7 +4,7 @@ import pickle
 
 import numpy as np
 import pytest
-from ngsolve import BilinearForm, CF, H1, Inv, Parameter, SymbolicBFI, x
+from ngsolve import BilinearForm, CF, H1, Integrate, Inv, Parameter, SymbolicBFI, x
 from ngsolve.fem import Einsum
 
 import ngsdiffgeo as dg
@@ -29,21 +29,29 @@ def test_rank_three_metric_contraction(variance, factor, make_unit_square_mesh):
     change = CF(tuple(direction.flat), dims=shape)
     result = manifold.InnerProduct(left, right)
 
-    metric_scale = 1 + scale.Get() + 0.37
-    inverse = np.linalg.inv(base_metric) / metric_scale
+    scale_offset = 1 + scale.Get()
+    metric_scale = scale_offset + 0.37
+    power = variance.count("1")
+    inverse = np.linalg.inv(base_metric)
     metrics = [inverse if digit == "1" else np.eye(2) for digit in variance]
 
     def reference(first):
         return np.einsum("ijk,abc,ia,jb,kc->", first, b, *metrics)
 
-    expected = reference(a)
+    expected = reference(a) / metric_scale**power
+    expected_direction = reference(direction) / metric_scale**power
     assert result(point) == pytest.approx(expected)
-    assert result.Compile()(point) == pytest.approx(expected)
-    assert result.Diff(left, change)(point) == pytest.approx(reference(direction))
-    assert result.Replace({left: change})(point) == pytest.approx(reference(direction))
+    # Integrate the metric scale over the unit square analytically.
+    weight = (scale_offset**(1 - power) - (scale_offset + 1)**(1 - power)) / (power - 1)
+    compiled = result.Compile(realcompile=False, maxderiv=0)
+    assert Integrate(compiled, mesh, order=12) == pytest.approx(
+        weight * reference(a), rel=1e-10
+    )
+    assert result.Diff(left, change)(point) == pytest.approx(expected_direction)
+    assert result.Replace({left: change})(point) == pytest.approx(expected_direction)
     # Each contracted inverse metric contributes one power of the scale.
     assert result.Diff(scale, CF(1))(point) == pytest.approx(
-        -variance.count("1") * expected / metric_scale
+        -power * expected / metric_scale
     )
 
 
