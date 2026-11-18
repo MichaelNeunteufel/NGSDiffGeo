@@ -1323,13 +1323,22 @@ namespace ngfem
     shared_ptr<TensorFieldCoefficientFunction> RiemannianManifold::CovInc(shared_ptr<TensorFieldCoefficientFunction> c1, bool matrix) const
     {
         ValidateTensorInput(c1, dim, "CovInc");
-        if (c1->Dimensions().Size() < 2)
-            throw Exception("CovInc: called with scalar, vector, or 1-form field");
+        if (c1->Dimensions().Size() != 2 || c1->GetCovariantIndices() != "11")
+            throw Exception("CovInc: expected a covariant rank-two tensor");
         if (matrix)
         {
             if (dim == 3)
             {
-                return CovCurl(Transpose(c1));
+                // Dualize the full alternating Hessian. Both free indices
+                // are contravariant; the unnormalized Levi-Civita contraction
+                // restores the factor four in the usual matrix inc operator.
+                auto full = CovInc(c1, false);
+                auto epsilon = GetLeviCivitaSymbol(false);
+                return TensorFieldCF(
+                    ScaleCoefficientCF(
+                        SymbolicEinsumCF("iab,jcd,abcd->ij", {epsilon, epsilon, full}),
+                        make_shared<ConstantCoefficientFunction>(-1.0)),
+                    "00");
             }
             else if (dim == 2)
             {
@@ -2100,7 +2109,12 @@ void ExportRiemannianManifold(py::module m)
         .def("CovCurl", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf)
              { return self->CovCurl(tf); }, "Covariant curl of a TensorField in 3D", py::arg("tf"))
         .def("CovInc", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf, bool matrix = false)
-             { return self->CovInc(tf, matrix); }, "Covariant inc of a TensorField. If matrix=True a scalar in 2D and matrix in 3D is returned", py::arg("tf"), py::arg("matrix") = false)
+             { return self->CovInc(tf, matrix); },
+             "Covariant inc of a covariant rank-two tensor. The default returns the "
+             "covariant (2,2) tensor with the library's factor 1/4. If matrix=True, "
+             "return the unnormalized scalar curl-curl in 2D or its contravariant "
+             "matrix representation in 3D: -epsilon^{iab} epsilon^{jcd} inc_{abcd}.",
+             py::arg("tf"), py::arg("matrix") = false)
         .def("CovEin", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf)
              { return self->CovEin(tf); }, "Covariant ein of a TensorField in 2D or 3D", py::arg("tf"))
         .def("CovLaplace", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf)

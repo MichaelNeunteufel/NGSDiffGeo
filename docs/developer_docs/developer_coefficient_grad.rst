@@ -147,8 +147,10 @@ Direct H1 gradient proxies and their component expressions use the primary
 proxy's native Hessian when differentiated again. Wrapped scalar trial functions
 therefore support the Euclidean ``CovHesse`` path as well. Tensor proxy Hessians
 continue to use the derivative-first layout described above.
-Composite proxy expressions still require NGSolve to expose a native Hessian
-operator for the complete expression and otherwise fail with a specific error.
+Direct calls to ``HesseCF`` on composite proxy expressions require a native
+Hessian operator for the complete expression. A nested volume gradient can
+apply the chain rule using the individual proxies' Hessians. The primary
+proxy and its gradient enter this chain rule as independent arguments.
 
 Both ``HesseCF(f, dim)`` and ``GradCF(GradCF(f, dim), dim)`` retain zero-valued
 semantic inputs. For example, differentiating either expression with respect to

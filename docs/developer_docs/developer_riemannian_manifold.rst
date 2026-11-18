@@ -205,6 +205,12 @@ Exterior covariant derivatives and codifferentials of double forms first call
 project the result. Keep their scaling symbolic so a presently zero derivative
 does not lose its source operand.
 
+``CovInc`` requires exactly two covariant input axes. Its three-dimensional
+matrix path dualizes the complete alternating Hessian with two contravariant
+Levi-Civita tensors. Both output axes are contravariant; a single curl with
+mixed variance is not an incompatibility operator. The two-dimensional
+scalar curl-curl convention is retained.
+
 ``CovDerivative`` and ``CovHessian`` are the canonical Python and C++ binding
 names. ``CovDeriv`` and ``CovHesse`` remain compatibility aliases. The Python
 wrapper emits ``DeprecationWarning`` when they are used. Existing programs

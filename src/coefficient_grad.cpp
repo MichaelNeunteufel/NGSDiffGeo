@@ -37,12 +37,7 @@ namespace ngfem
                 return dir;
             return Rebuild({operands[0]->Diff(var, dir)});
         }
-        shared_ptr<CoefficientFunction> NestedGradient(int next_dim, bool next_surface) const
-        {
-            if (order == 1 && dim == next_dim && surface == next_surface)
-                return HesseCF(operands[0], dim, surface);
-            throw Exception("GradCF: this nested symbolic derivative requires a higher native operator");
-        }
+        shared_ptr<CoefficientFunction> NestedGradient(int next_dim, bool next_surface) const;
     };
 
     static ngcore::RegisterClassForArchive<SymbolicDerivativeCoefficientFunction,
@@ -171,14 +166,21 @@ namespace ngfem
             {
                 auto gradient = dynamic_pointer_cast<ProxyFunction>(
                     ProxyDirection(*primary, surface ? "Gradboundary" : "Grad"));
-                if (gradient && *gradient->Evaluator() == *proxy->Evaluator())
+                if (gradient &&
+                    (gradient->Evaluator() == proxy->Evaluator() ||
+                     *gradient->Evaluator() == *proxy->Evaluator()))
                 {
                     auto hessian = HesseCF(primary, dim, surface);
                     // Hessian: (new derivative, old derivative, components).
                     // Native Grad proxy: (components, old derivative).
-                    for (int axis = 1; axis < primary->Dimensions().Size() + 1; ++axis)
-                        hessian = hessian->TensorTranspose(axis, axis + 1);
-                    return hessian;
+                    if (primary->Dimensions().Size() == 0)
+                        return hessian;
+                    auto blocks = hessian->Reshape(
+                        Array<int>{int(dim), int(dim), int(primary->Dimension())});
+                    Array<int> dimensions{int(dim)};
+                    dimensions += proxy->Dimensions();
+                    return SymbolicEinsumCF("abc->acb", {blocks})
+                        ->Reshape(dimensions);
                 }
             }
             return NormalizeDerivativeSlots(
@@ -208,6 +210,23 @@ namespace ngfem
             ->Reshape(var->Dimensions());
     }
 
+    class ChainRuleVariable : public CoefficientFunctionNoDerivative
+    {
+    public:
+        explicit ChainRuleVariable(const CoefficientFunction &value)
+            : CoefficientFunctionNoDerivative(value.Dimension(), value.IsComplex())
+        {
+            SetDimensions(value.Dimensions());
+        }
+
+        using CoefficientFunctionNoDerivative::Evaluate;
+
+        double Evaluate(const BaseMappedIntegrationPoint &) const override
+        {
+            throw Exception("GradCF: a temporary chain-rule variable reached evaluation");
+        }
+    };
+
     shared_ptr<CoefficientFunction> SymbolicGradByChainRule(const shared_ptr<CoefficientFunction> &cf,
                                                             size_t dim,
                                                             bool surface)
@@ -222,7 +241,9 @@ namespace ngfem
         {
             if (!node || !seen.insert(node.get()).second)
                 return;
-            auto inputs = node->InputCoefficientFunctions();
+            auto symbolic = dynamic_pointer_cast<SymbolicExpressionCoefficientFunction>(node);
+            auto inputs = symbolic ? Array<shared_ptr<CoefficientFunction>>(symbolic->SemanticOperands())
+                                   : node->InputCoefficientFunctions();
             if (dynamic_pointer_cast<SymbolicDerivativeCoefficientFunction>(node) || inputs.Size() == 0)
                 vars.Append(node);
             else
@@ -230,6 +251,31 @@ namespace ngfem
                     collect(input);
         };
         collect(cf);
+
+        // Each leaf has its own derivative in the spatial chain rule.
+        // Mask derivative leaves that would also respond to Diff on their
+        // input, then restore their values in the resulting graph.
+        Array<shared_ptr<CoefficientFunction>> arguments(vars);
+        CoefficientFunction::T_Transform detach, restore;
+        for (size_t i = 0; i < vars.Size(); ++i)
+        {
+            auto var = vars[i];
+            bool dependent_leaf = false;
+            if (auto derivative = dynamic_pointer_cast<SymbolicDerivativeCoefficientFunction>(var))
+                TraverseSemanticDAG(derivative->SemanticOperands()[0],
+                    [&](CoefficientFunction &input) { dependent_leaf |= seen.count(&input) != 0; });
+            else if (auto proxy = dynamic_pointer_cast<ProxyFunction>(var))
+                for (auto primary = proxy->Primary(); primary; primary = primary->Primary())
+                    dependent_leaf |= seen.count(primary.get()) != 0;
+            if (dependent_leaf)
+            {
+                auto independent = make_shared<ChainRuleVariable>(*var);
+                arguments[i] = independent;
+                detach.replace.emplace(var, independent);
+                restore.replace.emplace(independent, var);
+            }
+        }
+        auto expression = detach.replace.empty() ? cf : cf->Transform(detach);
 
         Array<shared_ptr<CoefficientFunction>> derivatives;
         for (auto var : vars)
@@ -242,12 +288,42 @@ namespace ngfem
             for (size_t i = 0; i < vars.Size(); ++i)
             {
                 auto direction = DerivativeDirection(vars[i], derivatives[i], d);
-                comps[d] = comps[d] + cf->Diff(vars[i].get(), direction);
+                comps[d] = comps[d] + expression->Diff(arguments[i].get(), direction);
             }
         }
 
         auto result = MakeVectorialCoefficientFunction(std::move(comps));
+        if (!restore.replace.empty())
+            result = result->Transform(restore);
         return result->Reshape(DerivativeFirstDimensions(cf, dim, 1));
+    }
+
+    shared_ptr<CoefficientFunction>
+    SymbolicDerivativeCoefficientFunction::NestedGradient(
+        int next_dim, bool next_surface) const
+    {
+        if (order != 1 || dim != next_dim || surface != next_surface)
+            throw Exception("GradCF: this nested symbolic derivative requires a higher native operator");
+
+        try
+        {
+            return HesseCF(operands[0], dim, surface);
+        }
+        catch (const Exception &)
+        {
+            const auto proxies = GetProxyInfo(operands[0]);
+            if (surface || proxies.has_trial == proxies.has_test)
+                throw;
+        }
+
+        // Differentiate the first volume-gradient evaluator when NGSolve
+        // supplies Hessians for its proxies but not for the full expression.
+        // Keep the first gradient as an operand for Diff and Replace.
+        auto value = SymbolicGradByChainRule(NativeCoefficientValue(evaluator),
+                                             dim, false);
+        auto gradient = std::const_pointer_cast<CoefficientFunction>(shared_from_this());
+        return make_shared<SymbolicDerivativeCoefficientFunction>(
+            gradient, dim, 1, false, value);
     }
 
     shared_ptr<CoefficientFunction> ProjectSecondDerivativeSlotToBoundary(
@@ -297,21 +373,23 @@ namespace ngfem
         // Keep the semantic expression as the differentiation operand, but
         // build the numerical derivative from its already optimized evaluator.
         auto native_cf = NativeCoefficientValue(cf);
-        if (native_cf != cf)
+        auto proxy_info = GetProxyInfo(native_cf);
+        if (native_cf != cf && !proxy_info.has_trial && !proxy_info.has_test)
             return make_shared<SymbolicDerivativeCoefficientFunction>(
                 cf, dim, 1, surface, GradCF(native_cf, dim, surface));
-
-        auto proxy_info = GetProxyInfo(cf);
 
         if (proxy_info.has_trial && proxy_info.has_test)
             throw Exception("GradCF: expressions containing trial and test functions in the same GradCF are not supported yet");
 
         if (proxy_info.has_trial || proxy_info.has_test)
         {
+            auto expression = cf;
+            while (auto tensor = dynamic_pointer_cast<TensorFieldCoefficientFunction>(expression))
+                expression = tensor->GetFullCoefficient();
             try
             {
-                cf->SetSpaceDim(int(dim));
-                auto value = NormalizeDerivativeSlots(cf->Operator(surface ? "Gradboundary" : "Grad"),
+                expression->SetSpaceDim(int(dim));
+                auto value = NormalizeDerivativeSlots(expression->Operator(surface ? "Gradboundary" : "Grad"),
                                                       cf, dim, 1, true);
                 // Keep the public GradProxy alias for direct native proxies.
                 if (dynamic_pointer_cast<ProxyFunction>(cf))
@@ -322,7 +400,7 @@ namespace ngfem
             {
                 // Fall back when this proxy type has no native operator.
             }
-            auto value = NormalizeDerivativeSlots(SymbolicGradByChainRule(cf, dim, surface), cf, dim, 1);
+            auto value = NormalizeDerivativeSlots(SymbolicGradByChainRule(expression, dim, surface), cf, dim, 1);
             return make_shared<SymbolicDerivativeCoefficientFunction>(cf, dim, 1, surface, value);
         }
         else
