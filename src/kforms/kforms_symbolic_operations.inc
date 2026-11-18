@@ -3,13 +3,23 @@
 
 namespace kforms_internal
 {
+    shared_ptr<KFormCoefficientFunction> HodgeKFormWithMetric(
+        shared_ptr<KFormCoefficientFunction> form,
+        shared_ptr<CoefficientFunction> inverse_metric,
+        shared_ptr<CoefficientFunction> volume);
+    shared_ptr<KFormCoefficientFunction> HodgeDenseKFormWithMetric(
+        shared_ptr<KFormCoefficientFunction> form,
+        shared_ptr<CoefficientFunction> inverse_metric,
+        shared_ptr<CoefficientFunction> volume);
+
     enum class CompactKFormOperation : int
     {
         Sum = 1,
         Difference = 2,
         Scale = 3,
         Wedge = 4,
-        ExteriorDerivative = 5
+        ExteriorDerivative = 5,
+        Hodge = 6
     };
 
     class CompactKFormOperationCoefficientFunction
@@ -40,6 +50,10 @@ namespace kforms_internal
                 return ExteriorDerivative(KFormCF(
                     inputs[0], original->Degree(), dim));
             }
+            if (operation == CompactKFormOperation::Hodge)
+                return HodgeKFormWithMetric(
+                    KFormCF(inputs[0], dim - degree, dim),
+                    inputs.Size() == 3 ? inputs[2] : nullptr, inputs[1]);
             if (operation == CompactKFormOperation::Sum)
                 return AddKForms(KFormCF(inputs[0], degree, dim),
                                  KFormCF(inputs[1], degree, dim));
@@ -78,15 +92,20 @@ namespace kforms_internal
               operation(CompactKFormOperation(aoperation)),
               independent(std::move(aindependent)), degree(adegree), dim(adim)
         {
+            const bool hodge_uses_inverse_metric =
+                operation == CompactKFormOperation::Hodge &&
+                degree > 0 && degree < dim;
             const size_t expected_operands =
                 operation == CompactKFormOperation::ExteriorDerivative
                     ? 1
+                    : hodge_uses_inverse_metric ? 3
                     : 2;
             if ((operation != CompactKFormOperation::Sum &&
                  operation != CompactKFormOperation::Difference &&
                  operation != CompactKFormOperation::Scale &&
                  operation != CompactKFormOperation::Wedge &&
-                 operation != CompactKFormOperation::ExteriorDerivative) ||
+                 operation != CompactKFormOperation::ExteriorDerivative &&
+                 operation != CompactKFormOperation::Hodge) ||
                 operands.Size() != expected_operands)
                 throw Exception("CompactKFormOperation: invalid operation state");
             if (operation == CompactKFormOperation::ExteriorDerivative)
@@ -97,6 +116,18 @@ namespace kforms_internal
                     form->Degree() + 1 != degree)
                     throw Exception(
                         "CompactKFormOperation: exterior derivative operand metadata mismatch");
+            }
+            else if (operation == CompactKFormOperation::Hodge)
+            {
+                auto form = dynamic_pointer_cast<KFormCoefficientFunction>(
+                    operands[0]);
+                if (!form || form->DimensionOfSpace() != dim ||
+                    form->Degree() + degree != dim ||
+                    operands[1]->Dimensions().Size() != 0 ||
+                    (hodge_uses_inverse_metric &&
+                     operands[2]->Dimensions() != Array<int>{dim, dim}))
+                    throw Exception(
+                        "CompactKFormOperation: Hodge operand metadata mismatch");
             }
             else if (operation == CompactKFormOperation::Sum ||
                      operation == CompactKFormOperation::Difference)
@@ -143,6 +174,8 @@ namespace kforms_internal
                 return "CompactKFormOperationWedge";
             case CompactKFormOperation::ExteriorDerivative:
                 return "CompactKFormOperationExteriorDerivative";
+            case CompactKFormOperation::Hodge:
+                return "CompactKFormOperationHodge";
             }
             throw Exception("CompactKFormOperation: invalid operation state");
         }
@@ -176,6 +209,13 @@ namespace kforms_internal
                 return ExteriorDerivative(derivative_form(
                     input->Diff(var, dir), input->Degree()));
             }
+            if (operation == CompactKFormOperation::Hodge)
+                return HodgeDenseKFormWithMetric(
+                           dynamic_pointer_cast<KFormCoefficientFunction>(
+                               operands[0]),
+                           operands.Size() == 3 ? operands[2] : nullptr,
+                           operands[1])
+                    ->Diff(var, std::move(dir));
             if (operation == CompactKFormOperation::Sum)
                 return AddKForms(
                     derivative_form(operands[0]->Diff(var, dir), degree),
@@ -616,13 +656,8 @@ namespace kforms_internal
             }
             if (IsCompactDoubleFormHodgeOperation(operation))
             {
-                bool evaluator_contains_var = false;
-                if (var->Dimensions().Size() == 0)
-                    TraverseSemanticDAG(
-                        evaluator, [&](CoefficientFunction &node)
-                        { evaluator_contains_var |= &node == var; });
-                if (evaluator_contains_var)
-                    return evaluator->Diff(var, std::move(dir));
+                // Numeric form values can hide semantic dependencies that
+                // also occur in the metric; reachability alone is insufficient.
                 auto input = dynamic_pointer_cast<
                     DoubleFormCoefficientFunction>(operands[0]);
                 return HodgeDenseDoubleFormWithMetric(

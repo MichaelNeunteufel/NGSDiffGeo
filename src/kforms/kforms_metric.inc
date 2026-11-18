@@ -705,20 +705,9 @@ namespace kforms_internal
             {
                 if (this == var)
                     return dir;
-                // Scalar variables that occur unchanged in the compact
-                // independent values or induced metrics can be
-                // differentiated on the evaluator directly, without
-                // expanding either alternating index block. A scalar
-                // semantic wrapper need not itself occur in the native
-                // evaluator, however, so retain the dense fallback unless
-                // the exact differentiation node is present.
-                bool evaluator_contains_var = false;
-                if (var->Dimensions().Size() == 0)
-                    TraverseSemanticDAG(
-                        evaluator, [&](CoefficientFunction &node)
-                        { evaluator_contains_var |= &node == var; });
-                if (evaluator_contains_var)
-                    return evaluator->Diff(var, std::move(dir));
+                // The evaluator may retain a variable through the metric but
+                // lose it through a form's numeric value. Differentiate all
+                // semantic operands even when that variable is still visible.
                 return DenseNormalizedFormInnerProduct(
                            operands[0], operands[1], operands[2],
                            left_degree + right_degree,

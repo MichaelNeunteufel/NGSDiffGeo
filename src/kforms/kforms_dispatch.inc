@@ -107,34 +107,8 @@ shared_ptr<KFormCoefficientFunction> HodgeStar(shared_ptr<KFormCoefficientFuncti
     if (vb == BBND)
         return BBNDHodgeStarKForm(a, M);
 
-    if (k == 0)
-    {
-        auto eps = M.GetLeviCivitaSymbol(true);
-        return KFormCF(ScaleCoefficientCF(eps, a), n, n);
-    }
-
-    if (k == n)
-    {
-        auto selector = UnitVectorCF(a->Dimension(), TopFormComponentIndex(n))->Reshape(a->Dimensions());
-        auto sig = a->GetSignature();
-        auto component = SymbolicEinsumCF(sig + "," + sig + "->", {a, selector});
-        return KFormCF(ScaleCoefficientCF(component, 1 / M.GetVolumeForm(VOL)), 0, n);
-    }
-
-    shared_ptr<TensorFieldCoefficientFunction> raised = a;
-    for (int i = 0; i < k; ++i)
-        raised = M.Raise(raised, i);
-
-    auto eps = M.GetLeviCivitaSymbol(true);
-
-    std::string alpha_sig = raised->GetSignature(); // length k
-    std::string eps_sig = alpha_sig + SIGNATURE.substr(k, n - k);
-    std::string out_sig = SIGNATURE.substr(k, n - k);
-    auto contracted = SymbolicEinsumCF(alpha_sig + "," + eps_sig + "->" + out_sig,
-                                       {raised, eps});
-    auto scaled = ScaleCoefficientCF(contracted, ConstantCF(1 / double(Factorial(k))));
-
-    return KFormCF(scaled, n - k, n);
+    return kforms_internal::HodgeKFormWithMetric(
+        a, M.GetMetricInverse(), M.GetVolumeForm(VOL));
 }
 
 shared_ptr<KFormCoefficientFunction> InverseHodgeStar(shared_ptr<KFormCoefficientFunction> a, const RiemannianManifold &M, VorB vb)
@@ -147,7 +121,7 @@ shared_ptr<KFormCoefficientFunction> InverseHodgeStar(shared_ptr<KFormCoefficien
     auto star = HodgeStar(a, M, vb);
     if (sign == 1)
         return star;
-    return KFormCF(ScaleCoefficientCF(star, ConstantCF(-1)), n - k, vb == VOL ? n : M.Dimension());
+    return kforms_internal::ScaleKForm(star, ConstantCF(-1));
 }
 
 shared_ptr<DoubleFormCoefficientFunction> HodgeStar(shared_ptr<DoubleFormCoefficientFunction> a, const RiemannianManifold &M, VorB vb, int slot)
@@ -250,7 +224,7 @@ shared_ptr<DoubleFormCoefficientFunction> InverseHodgeStar(shared_ptr<DoubleForm
     auto star = HodgeStar(a, M, vb, slot);
     if (sign == 1)
         return star;
-    return DoubleFormCF(ScaleCoefficientCF(star, ConstantCF(-1)), star->LeftDegree(), star->RightDegree(), vb == VOL ? n : M.Dimension());
+    return kforms_internal::ScaleDoubleForm(star, ConstantCF(-1));
 }
 
 shared_ptr<ScalarFieldCoefficientFunction> SlotInnerProduct(shared_ptr<DoubleFormCoefficientFunction> a, const RiemannianManifold &M, VorB vb, bool forms)

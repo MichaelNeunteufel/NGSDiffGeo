@@ -115,10 +115,8 @@ def test_form_consumers_benchmark(backend, group):
     )
     if group in {"differentiated", "geometry"}:
         for pair_name in _EXPECTED_PAIRS[group]:
-            if pair_name == "k_hodge":
-                expected_type = "CompactWedgeIndependentCoefficientFunction"
-            elif pair_name == "double_hodge":
-                expected_type = "InducedFormMetricCoefficientFunction"
+            if pair_name in {"k_hodge", "double_hodge"}:
+                expected_type = "CompactHodgeMapCoefficientFunction"
             elif group == "geometry" and pair_name in {
                 "trace_once",
                 "trace_full",
@@ -151,9 +149,9 @@ def test_form_consumers_benchmark(backend, group):
                 }
             ):
                 assert not any(expected_type in name for name in dense_types)
-            if group == "differentiated" and pair_name.endswith(
-                "_diff_metric"
-            ):
+            # Double-form derivatives expand all semantic dependencies; their
+            # graph need not be smaller than the dense reference graph.
+            if group == "differentiated" and pair_name == "k_metric_ip_diff_metric":
                 compact_visits = report["results"]["variants"][
                     f"compact_{pair_name}"
                 ]["coefficient_tree"]["visits"]

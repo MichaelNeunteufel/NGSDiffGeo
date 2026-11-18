@@ -463,15 +463,15 @@ namespace kforms_internal
                         for (int axis = 0; axis < dim; ++axis)
                             if (!selected[size_t(axis)])
                                 complement.push_back(axis);
-                        // The compact output block precedes the complementary
-                        // raised input block: epsilon(J, I). FormBasis stores
+                        // Match the dense contraction epsilon(I, J): the
+                        // raised input block precedes the output. FormBasis stores
                         // both blocks in reverse stride order relative to the
                         // row-major Levi-Civita tensor.
                         std::vector<int> permutation(
-                            output_index.begin(), output_index.end());
+                            complement.begin(), complement.end());
                         permutation.insert(permutation.end(),
-                                           complement.begin(),
-                                           complement.end());
+                                           output_index.begin(),
+                                           output_index.end());
                         table->rows.push_back(
                             input_basis->CompactIndex(complement));
                         const int output_degree = dim - degree;
@@ -714,58 +714,76 @@ namespace kforms_internal
                 input_basis->DimensionOfSpace());
         }
 
-        shared_ptr<CoefficientFunction> DenseBlockHodgeWithMetric(
-            shared_ptr<CoefficientFunction> value, int rank,
-            int block_start, int block_degree, int dim,
-            const shared_ptr<CoefficientFunction> &inverse_metric,
-            const shared_ptr<CoefficientFunction> &volume)
+    }
+
+    shared_ptr<KFormCoefficientFunction> HodgeDenseKFormWithMetric(
+        shared_ptr<KFormCoefficientFunction> form,
+        shared_ptr<CoefficientFunction> inverse_metric,
+        shared_ptr<CoefficientFunction> volume)
+    {
+        const int dim = form->DimensionOfSpace();
+        const int degree = form->Degree();
+        if (degree == dim)
         {
-            if (block_start < 0 || block_degree < 0 ||
-                block_start + block_degree > rank ||
-                block_degree > dim)
-                throw Exception(
-                    "DenseBlockHodgeWithMetric: invalid block");
-            std::string signature = SIGNATURE.substr(0, size_t(rank));
-            for (int axis = block_start;
-                 axis < block_start + block_degree; ++axis)
-            {
-                const char output_axis = signature[size_t(axis)];
-                const char contracted_axis =
-                    FreshSignature(signature, 1)[0];
-                std::string input_signature = signature;
-                input_signature[size_t(axis)] = contracted_axis;
-                std::string metric_signature;
-                metric_signature.push_back(output_axis);
-                metric_signature.push_back(contracted_axis);
-                value = SymbolicEinsumCF(
-                    input_signature + "," + metric_signature + "->" +
-                        signature,
-                    {value, inverse_metric});
-            }
-
-            auto epsilon = ScaleCoefficientCF(
-                LeviCivitaCF(dim), volume);
-            if (signature.empty())
-                return ScaleCoefficientCF(epsilon, value);
-
-            const std::string prefix =
-                signature.substr(0, size_t(block_start));
-            const std::string block = signature.substr(
-                size_t(block_start), size_t(block_degree));
-            const std::string suffix = signature.substr(
-                size_t(block_start + block_degree));
-            const std::string new_block = FreshSignature(
-                signature, dim - block_degree);
-            auto result = SymbolicEinsumCF(
-                signature + "," + block + new_block + "->" +
-                    prefix + new_block + suffix,
-                {value, epsilon});
-            if (block_degree > 1)
-                result = ScaleCoefficientCF(
-                    result,
-                    ConstantCF(1.0 / double(Factorial(block_degree))));
-            return result;
+            // Keep the public top-form convention, also for unproven inputs
+            // and nonalternating replacement or differentiation directions.
+            auto selector = UnitVectorCF(
+                                form->Dimension(), TopFormComponentIndex(dim))
+                                ->Reshape(form->Dimensions());
+            auto signature = form->GetSignature();
+            auto component = SymbolicEinsumCF(
+                signature + "," + signature + "->", {form, selector});
+            return KFormCF(ScaleCoefficientCF(component, 1 / volume), 0, dim);
         }
+        return KFormCF(
+            DenseBlockHodgeWithMetric(form, degree, 0, degree, dim,
+                                     inverse_metric, volume),
+            dim - degree, dim);
+    }
+
+    shared_ptr<KFormCoefficientFunction> HodgeKFormWithMetric(
+        shared_ptr<KFormCoefficientFunction> form,
+        shared_ptr<CoefficientFunction> inverse_metric,
+        shared_ptr<CoefficientFunction> volume)
+    {
+        form = RequireCompactNonNull(std::move(form));
+        volume = RequireCompactNonNull(std::move(volume));
+        const int dim = form->DimensionOfSpace();
+        const int degree = form->Degree();
+        const bool end_degree = degree == 0 || degree == dim;
+        if (degree > dim || volume->Dimensions().Size() != 0 ||
+            (!end_degree && (!inverse_metric ||
+                             inverse_metric->Dimensions() != Array<int>{dim, dim})))
+            throw Exception("HodgeKFormWithMetric: operand metadata mismatch");
+        auto view = TryGetProvenCompactInput(form);
+        if (!view)
+            return HodgeDenseKFormWithMetric(form, inverse_metric, volume);
+
+        auto basis = GetFormBasis(dim, degree);
+        auto input = AsCompactVector(
+            view->independent, int(basis->IndependentSize()));
+        shared_ptr<CoefficientFunction> independent;
+        if (end_degree)
+        {
+            // Match the scalar/top-form contract even when the inverse metric
+            // and volume are differentiated or replaced independently.
+            auto factor = degree == 0 ? volume : 1 / volume;
+            if ((dim * (dim - 1) / 2) % 2)
+                factor = ScaleCoefficientCF(factor, ConstantCF(-1));
+            independent = ScaleCoefficientCF(input, factor);
+        }
+        else
+        {
+            auto map = CompactHodgeMap(inverse_metric, volume, basis);
+            independent = SymbolicEinsumCF("ij,j->i", {map, input});
+        }
+        Array<shared_ptr<CoefficientFunction>> operands{form, volume};
+        if (!end_degree)
+            operands.Append(inverse_metric);
+        auto facade = make_shared<CompactKFormOperationCoefficientFunction>(
+            int(CompactKFormOperation::Hodge), operands,
+            std::move(independent), dim - degree, dim);
+        return KFormCF(facade, dim - degree, dim);
     }
 
     shared_ptr<DoubleFormCoefficientFunction> TryHodgeCompactDoubleForm(

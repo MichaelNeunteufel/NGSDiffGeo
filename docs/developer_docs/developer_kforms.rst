@@ -163,6 +163,17 @@ single-slot stars return the original operand, preserving differentiation and
 replacement targets. Forward and inverse Python Hodge entrypoints share dispatch.
 The method and free-function ``delta`` likewise use one implementation.
 
+Volume Hodge stars use the orientation in which ``star(dx) = dy`` in the
+Euclidean plane. Compact and dense contractions use the same ordering of
+input and output indices in the Levi-Civita symbol. Check single-slot
+double-form stars separately: applying both slots or testing only the
+double-star identity can hide an incorrect sign.
+
+Proven compact K-forms retain independent-component storage through volume
+Hodge operations. Scalar and top-form stars depend only on the volume form;
+intermediate degrees use the same compact metric map as double forms. Dense
+and boundary contractions share one explicit-metric block implementation.
+
 Python formal-zero objects retain degree information for operations outside
 the concrete form range, including negative degrees. They are distinct from
 full-shaped NGSolve zero coefficients. Preserve the existing dispatch and
@@ -216,6 +227,19 @@ wrapper remains a differentiation target. Symbolic Jacobian columns also retain
 zero-valued intermediate derivatives for subsequent mixed differentiation or
 replacement. Native ``ZeroCF`` itself retains
 NGSolve's constant-zero differentiation semantics.
+
+Hodge and normalized form-inner-product derivatives use the semantic operands.
+Finding a differentiation variable in the numeric evaluator is insufficient:
+the metric may retain it while the form's numeric representation has lost a
+second dependency on the same variable. Regression tests cover shared form
+and metric variables at zero and nonzero values.
+
+The native-compilation regression covers the upstream unary NonZeroPattern
+bug fixed by NGSolve commit ``f5508e411``. On the earlier tested build
+``6.2.2608-365-g38cb2d9ee``, ``exp(CF(0))`` received an incorrect zero pattern
+and native Einsum code omitted nonzero terms. Both the constant-zero case
+and the null-valued ``Parameter(0)`` control now run as ordinary regression
+tests, checking the Hodge result and its shared-variable derivative.
 
 Double wedge's children are the semantic operand wrappers. Replacing or
 differentiating an operand wrapper must work as well as doing so with its

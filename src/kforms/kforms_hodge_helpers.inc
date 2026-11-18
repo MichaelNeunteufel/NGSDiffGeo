@@ -240,36 +240,64 @@ namespace
         return index;
     }
 
+    shared_ptr<CoefficientFunction> DenseBlockHodgeWithMetric(
+        shared_ptr<CoefficientFunction> value, int rank,
+        int block_start, int block_degree, int dim,
+        const shared_ptr<CoefficientFunction> &inverse_metric,
+        const shared_ptr<CoefficientFunction> &volume)
+    {
+        if (block_start < 0 || block_degree < 0 ||
+            block_start + block_degree > rank ||
+            block_degree > dim)
+            throw Exception(
+                "DenseBlockHodgeWithMetric: invalid block");
+        std::string signature = SIGNATURE.substr(0, size_t(rank));
+        for (int axis = block_start;
+             axis < block_start + block_degree; ++axis)
+        {
+            const char output_axis = signature[size_t(axis)];
+            const char contracted_axis =
+                FreshSignature(signature, 1)[0];
+            std::string input_signature = signature;
+            input_signature[size_t(axis)] = contracted_axis;
+            std::string metric_signature;
+            metric_signature.push_back(output_axis);
+            metric_signature.push_back(contracted_axis);
+            value = SymbolicEinsumCF(
+                input_signature + "," + metric_signature + "->" +
+                    signature,
+                {value, inverse_metric});
+        }
+
+        auto epsilon = ScaleCoefficientCF(
+            LeviCivitaCF(dim), volume);
+        if (signature.empty())
+            return ScaleCoefficientCF(epsilon, value);
+
+        const std::string prefix =
+            signature.substr(0, size_t(block_start));
+        const std::string block = signature.substr(
+            size_t(block_start), size_t(block_degree));
+        const std::string suffix = signature.substr(
+            size_t(block_start + block_degree));
+        const std::string new_block = FreshSignature(
+            signature, dim - block_degree);
+        auto result = SymbolicEinsumCF(
+            signature + "," + block + new_block + "->" +
+                prefix + new_block + suffix,
+            {value, epsilon});
+        if (block_degree > 1)
+            result = ScaleCoefficientCF(
+                result,
+                ConstantCF(1.0 / double(Factorial(block_degree))));
+        return result;
+    }
+
     shared_ptr<CoefficientFunction> BlockHodgeStar(shared_ptr<TensorFieldCoefficientFunction> tf, int block_start, int block_len, int n, const RiemannianManifold &M)
     {
-        if (block_len < 0 || block_start < 0)
-            throw Exception("BlockHodgeStar: invalid block parameters");
-        if (block_len > n)
-            throw Exception("BlockHodgeStar: block degree exceeds dimension");
-
-        shared_ptr<TensorFieldCoefficientFunction> raised = tf;
-        for (int i = 0; i < block_len; ++i)
-            raised = M.Raise(raised, size_t(block_start + i));
-
-        auto eps = M.GetLeviCivitaSymbol(true);
-        std::string sig = raised->GetSignature();
-        if (block_start + block_len > int(sig.size()))
-            throw Exception("BlockHodgeStar: block range out of bounds");
-        if (sig.empty())
-            return ScaleCoefficientCF(eps, raised);
-
-        std::string pre = sig.substr(0, size_t(block_start));
-        std::string block = sig.substr(size_t(block_start), size_t(block_len));
-        std::string post = sig.substr(size_t(block_start + block_len));
-        std::string new_block = FreshSignature(sig, n - block_len);
-
-        std::string eps_sig = block + new_block;
-        std::string out_sig = pre + new_block + post;
-
-        std::string eins = sig + "," + eps_sig + "->" + out_sig;
-        auto contracted = SymbolicEinsumCF(eins, {raised, eps});
-        double scale = 1.0 / double(Factorial(block_len));
-        return ScaleCoefficientCF(contracted, ConstantCF(scale));
+        return DenseBlockHodgeWithMetric(
+            tf, int(tf->Dimensions().Size()), block_start, block_len,
+            n, M.GetMetricInverse(), M.GetVolumeForm(VOL));
     }
 
     shared_ptr<KFormCoefficientFunction> BoundaryHodgeStarKForm(shared_ptr<KFormCoefficientFunction> a,
