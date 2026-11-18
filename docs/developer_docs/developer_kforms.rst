@@ -145,6 +145,13 @@ left block followed by the combined right block. The exterior derivative is
 These conventions must agree with independent component formulas, not merely
 with another operator using the same permutation tables.
 
+Compact trace contracts the first physical axis of each block. Internal form
+bases encode axes in little-endian order, so that physical first axis has the
+highest stride within its block. Contracting the opposite end changes the
+sign when the sum of the two input degrees is odd. Regression tests compare
+every positive-bigrade basis form in dimensions two and three with an
+independent component contraction, including unequal block parities.
+
 The Hodge operations validate their input and ambient dimension in C++ before
 taking zero shortcuts. The intrinsic dimension is the ambient dimension minus
 zero, one, or two for ``VOL``, ``BND``, or ``BBND``. Component axes still

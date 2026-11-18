@@ -45,14 +45,17 @@ namespace kforms_internal
                 auto prepend_dense_index = [dim](
                                                int first, const std::vector<int> &tail)
                 {
-                    int dense = first;
-                    int stride = dim;
+                    // FormBasis stores axes in little-endian order, whereas
+                    // coefficient tensor axes are row-major. The first
+                    // physical slot therefore has the largest stride.
+                    int dense = 0;
+                    int stride = 1;
                     for (int axis : tail)
                     {
                         dense += axis * stride;
                         stride *= dim;
                     }
-                    return dense;
+                    return dense + first * stride;
                 };
 
                 for (size_t left_output = 0;
