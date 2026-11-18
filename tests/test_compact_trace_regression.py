@@ -8,17 +8,12 @@ import pytest
 import ngsdiffgeo as dg
 from ngsolve import CF, H1, InnerProduct, LinearForm, SymbolicLFI, x
 
-
-def _alternating_basis(dim, axes):
-    components = np.zeros((dim,) * len(axes))
-    for permutation in itertools.permutations(axes):
-        inversions = sum(
-            permutation[i] > permutation[j]
-            for i in range(len(axes))
-            for j in range(i + 1, len(axes))
-        )
-        components[permutation] = (-1) ** inversions
-    return components
+from tests._doubleform_reference import (
+    alternating_basis,
+    coefficient_from_array,
+    doubleform_trace_components,
+    metric_components,
+)
 
 
 def _compact_basis(dim, left, right):
@@ -28,30 +23,6 @@ def _compact_basis(dim, left, right):
             covector = CF(tuple(int(i == axis) for i in range(dim)))
             form = dg.Wedge(form, dg.DoubleForm(covector, p=1 - slot, q=slot, dim=dim))
     return form
-
-
-def _metric(dim):
-    return np.diag(np.arange(2, dim + 2)) + 0.2 * np.ones((dim, dim))
-
-
-def _coefficient(values):
-    values = np.asarray(values)
-    if values.ndim == 0:
-        return CF(float(values))
-    return CF(tuple(float(value) for value in values.flat), dims=values.shape)
-
-
-def _component_trace(values, inverse_metric, p, q):
-    dim = len(inverse_metric)
-    result = np.zeros((dim,) * (p + q - 2))
-    for output in np.ndindex(result.shape):
-        left, right = output[: p - 1], output[p - 1 :]
-        result[output] = sum(
-            inverse_metric[i, j] * values[(i,) + left + (j,) + right]
-            for i in range(dim)
-            for j in range(dim)
-        )
-    return result
 
 
 _BASIS_CASES = [
@@ -72,12 +43,14 @@ def test_compact_trace_matches_first_slot_contraction(
         make_unit_square_mesh(maxh=0.7) if dim == 2 else make_unit_cube_mesh(maxh=0.9)
     )
     point = mesh(*([0.21] * dim))
-    metric = _metric(dim)
-    manifold = dg.RiemannianManifold(_coefficient(metric))
+    metric = metric_components(dim)
+    manifold = dg.RiemannianManifold(coefficient_from_array(metric))
     values = np.multiply.outer(
-        _alternating_basis(dim, left), _alternating_basis(dim, right)
+        alternating_basis(dim, left), alternating_basis(dim, right)
     )
-    expected = _component_trace(values, np.linalg.inv(metric), len(left), len(right))
+    expected = doubleform_trace_components(
+        values, np.linalg.inv(metric), len(left), len(right)
+    )
     result = manifold.Trace(_compact_basis(dim, left, right))
     np.testing.assert_allclose(
         np.asarray(result(point)).reshape(-1), expected.reshape(-1), atol=1e-13
@@ -94,20 +67,20 @@ def test_compact_trace_scalar_simd_and_compilation(
     mesh = (
         make_unit_square_mesh(maxh=0.7) if dim == 2 else make_unit_cube_mesh(maxh=0.9)
     )
-    metric = _metric(dim)
-    manifold = dg.RiemannianManifold(_coefficient(metric))
+    metric = metric_components(dim)
+    manifold = dg.RiemannianManifold(coefficient_from_array(metric))
     left, right = tuple(range(p)), tuple(range(q))
     values = np.multiply.outer(
-        _alternating_basis(dim, left), _alternating_basis(dim, right)
+        alternating_basis(dim, left), alternating_basis(dim, right)
     )
-    expected = (1 + x) * _coefficient(
-        _component_trace(values, np.linalg.inv(metric), p, q)
+    expected = (1 + x) * coefficient_from_array(
+        doubleform_trace_components(values, np.linalg.inv(metric), p, q)
     )
     trace = manifold.Trace((1 + x) * _compact_basis(dim, left, right))
     assert any("CompactDoubleTrace" in name for name in dg.CFStats(trace)["types"])
     space = H1(mesh, order=1)
     test = space.TestFunction()
-    weights = _coefficient(
+    weights = coefficient_from_array(
         np.arange(1, dim ** (p + q - 2) + 1).reshape((dim,) * (p + q - 2))
     )
     for value in (
@@ -117,9 +90,11 @@ def test_compact_trace_scalar_simd_and_compilation(
     ):
         for simd in (False, True):
             residual = LinearForm(space)
-            residual += SymbolicLFI(
+            integrator = SymbolicLFI(
                 InnerProduct(value - expected, weights) * test,
                 simd_evaluate=simd,
             )
+            residual += integrator
             residual.Assemble()
+            assert integrator.simd_evaluate is simd
             assert np.linalg.norm(residual.vec.FV().NumPy()) < 1e-12

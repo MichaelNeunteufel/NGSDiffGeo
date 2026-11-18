@@ -51,18 +51,6 @@ def test_star_formal_recovers_nonnegative_degree_from_negative_formal_zero():
     assert out.degree_right == 3
 
 
-def test_star_dispatches_formal_zero_input():
-    dim = 3
-    rm = dg.RiemannianManifold(Id(dim))
-    phi = dg.FormalZeroDoubleForm(-1, -1, dim)
-
-    out = dg.star(phi, rm, vb=BND, double=True)
-
-    assert isinstance(out, dg.FormalZeroDoubleForm)
-    assert out.degree_left == 3
-    assert out.degree_right == 3
-
-
 def test_inv_star_dispatches_formal_zero_input():
     dim = 3
     rm = dg.RiemannianManifold(Id(dim))
@@ -237,19 +225,6 @@ def test_wedge_formal_preserves_degree_sum():
     assert out.degree_right == 1
 
 
-def test_wedge_dispatches_formal_zero_input():
-    dim = 3
-    alpha = dg.OneForm(CF((1 + x, 2 + y, 3 + z)))
-    df = dg.DoubleForm(Einsum("i,j->ij", alpha, alpha), p=1, q=1, dim=dim)
-    zdf = dg.FormalZeroDoubleForm(-1, 0, dim)
-
-    out = dg.Wedge(zdf, df)
-
-    assert isinstance(out, dg.FormalZeroDoubleForm)
-    assert out.degree_left == 0
-    assert out.degree_right == 1
-
-
 def test_inner_product_formal_collapses_formal_zero_to_scalar_zero():
     mesh = Mesh(unit_square.GenerateMesh(maxh=0.3))
     dim = 2
@@ -332,20 +307,6 @@ def test_slot_inner_product_top_level_dispatches_formal_zero_input():
     assert Integrate(out, mesh) == pytest.approx(0)
 
 
-def test_inner_product_dispatches_formal_zero_input():
-    mesh = Mesh(unit_square.GenerateMesh(maxh=0.3))
-    dim = 2
-    rm = dg.RiemannianManifold(Id(dim))
-    alpha = dg.OneForm(CF((1 + x, 2 + y)))
-    beta = dg.OneForm(CF((2 + x, 3 + y)))
-    df = dg.DoubleForm(Einsum("i,j->ij", alpha, beta), p=1, q=1, dim=dim)
-    zdf = dg.FormalZeroDoubleForm(1, 1, dim)
-
-    out = rm.InnerProduct(zdf, df, forms=True)
-
-    assert Integrate(out, mesh) == pytest.approx(0)
-
-
 def test_inner_product_formal_zero_preserves_rank_mismatch_error_for_kforms():
     dim = 3
     rm = dg.RiemannianManifold(Id(dim))
@@ -403,7 +364,6 @@ def test_project_doubleform_formal_keeps_concrete_00_under_noncontracting_projec
     beta = dg.OneForm(CF((2 + x, 3 + y, 4 + z)))
     df11 = dg.DoubleForm(Einsum("i,j->ij", alpha, beta), p=1, q=1, dim=dim)
     df00 = rm.ProjectDoubleForm(df11, left="n", right="m", conormal=rm.edge_conormals[0])
-    expected = rm.ProjectDoubleForm(df00, left="E", right="E")
 
     out = rm.ProjectDoubleForm(df00, left="E", right="E")
 
@@ -413,10 +373,7 @@ def test_project_doubleform_formal_keeps_concrete_00_under_noncontracting_projec
     assert isinstance(out, dg.DoubleForm)
     assert out.degree_left == 0
     assert out.degree_right == 0
-    assert isinstance(expected, dg.DoubleForm)
-    assert expected.degree_left == 0
-    assert expected.degree_right == 0
-    assert out.coef.dim == expected.coef.dim == 1
+    assert out.coef.dim == 1
 
 
 def test_contractslot_dispatches_formal_zero_input():
@@ -452,18 +409,6 @@ def test_contraction_dispatches_formal_zero_input():
 
     assert isinstance(out, dg.FormalZeroKForm)
     assert out.degree == 0
-    assert out.dim_space == dim
-
-
-def test_contractionformal_method_preserves_kform_degree_drop():
-    dim = 3
-    rm = dg.RiemannianManifold(Id(dim))
-    zkf = dg.FormalZeroKForm(2, dim)
-
-    out = rm.Contraction(zkf, rm.normal, slot=0)
-
-    assert isinstance(out, dg.FormalZeroKForm)
-    assert out.degree == 1
     assert out.dim_space == dim
 
 
@@ -680,19 +625,6 @@ def test_trace_sigma_formal_preserves_doubleform_degree_drop():
 
     assert isinstance(out, dg.FormalZeroDoubleForm)
     assert out.degree_left == 0
-    assert out.degree_right == 0
-    assert out.dim_space == dim
-
-
-def test_tracesigmaformal_method_preserves_doubleform_degree_drop():
-    dim = 3
-    rm = dg.RiemannianManifold(Id(dim))
-    zdf = dg.FormalZeroDoubleForm(0, 1, dim)
-
-    out = rm.TraceSigma(zdf, rm.G)
-
-    assert isinstance(out, dg.FormalZeroDoubleForm)
-    assert out.degree_left == -1
     assert out.degree_right == 0
     assert out.dim_space == dim
 

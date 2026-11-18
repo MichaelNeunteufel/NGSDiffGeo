@@ -24,13 +24,13 @@ from ngsolve import (
     z,
 )
 
-from tests._helpers import assert_l2_close
-from tests.test_compact_trace_regression import (
-    _alternating_basis,
-    _coefficient,
-    _component_trace,
-    _metric,
+from tests._doubleform_reference import (
+    alternating_basis,
+    coefficient_from_array,
+    doubleform_trace_components,
+    metric_components,
 )
+from tests._helpers import assert_l2_close
 
 
 def _basis(dim, p, q):
@@ -39,7 +39,7 @@ def _basis(dim, p, q):
             left,
             right,
             np.multiply.outer(
-                _alternating_basis(dim, left), _alternating_basis(dim, right)
+                alternating_basis(dim, left), alternating_basis(dim, right)
             ),
         )
         for left in itertools.combinations(range(dim), p)
@@ -52,7 +52,7 @@ def _sample(dim, p, q, offset=1):
         (offset + i) * component
         for i, (_, _, component) in enumerate(_basis(dim, p, q))
     )
-    return dg.DoubleForm(_coefficient(values), p=p, q=q, dim=dim), values
+    return dg.DoubleForm(coefficient_from_array(values), p=p, q=q, dim=dim), values
 
 
 def _assert_grade(form, p, q, dim):
@@ -69,8 +69,8 @@ def geometry(request, make_unit_square_mesh, make_unit_cube_mesh):
     mesh = (
         make_unit_square_mesh(maxh=0.7) if dim == 2 else make_unit_cube_mesh(maxh=0.9)
     )
-    metric = _metric(dim)
-    return dim, mesh, metric, dg.RiemannianManifold(_coefficient(metric))
+    metric = metric_components(dim)
+    return dim, mesh, metric, dg.RiemannianManifold(coefficient_from_array(metric))
 
 
 def _f_components(sigma, values, inverse_metric):
@@ -92,7 +92,7 @@ def test_f_action_all_grades_against_component_definition(geometry):
     for p in range(dim + 1):
         for q in range(dim + 1):
             phi, values = _sample(dim, p, q)
-            result = manifold.FAction(_coefficient(sigma), phi)
+            result = manifold.FAction(coefficient_from_array(sigma), phi)
             _assert_grade(result, p, q, dim)
             expected = _f_components(sigma, values, np.linalg.inv(metric))
             np.testing.assert_allclose(
@@ -105,7 +105,10 @@ def test_f_action_all_grades_against_component_definition(geometry):
 def test_f_action_derivation_and_adjoint(geometry):
     dim, mesh, _, manifold = geometry
     sigma = dg.DoubleForm(
-        _coefficient(np.arange(1, dim * dim + 1).reshape(dim, dim)), p=1, q=1, dim=dim
+        coefficient_from_array(np.arange(1, dim * dim + 1).reshape(dim, dim)),
+        p=1,
+        q=1,
+        dim=dim,
     )
     alpha, _ = _sample(dim, 1, 0, offset=2)
     beta, _ = _sample(dim, 0, 1, offset=4)
@@ -192,7 +195,9 @@ def test_divided_trace_against_repeated_component_contraction(geometry):
         expected = values
         for k in range(min(p, q) + 1):
             if k:
-                expected = _component_trace(expected, inverse, p - k + 1, q - k + 1)
+                expected = doubleform_trace_components(
+                    expected, inverse, p - k + 1, q - k + 1
+                )
             result = manifold.DividedTrace(phi, k)
             _assert_grade(result, p - k, q - k, dim)
             np.testing.assert_allclose(
@@ -215,7 +220,7 @@ def _kernel_projection(dim, p, q, metric):
     contraction = np.array(
         [
             [
-                _component_trace(values, inverse, p, q)[left + right]
+                doubleform_trace_components(values, inverse, p, q)[left + right]
                 for _, _, values in basis
             ]
             for left, right, _ in outputs
@@ -263,7 +268,7 @@ def test_trace_free_projector_against_independent_kernel_projection(geometry):
                     manifold.Trace(projected),
                     CF(0)
                     if p + q == 2
-                    else _coefficient(np.zeros((dim,) * (p + q - 2))),
+                    else coefficient_from_array(np.zeros((dim,) * (p + q - 2))),
                     mesh,
                     tol=1e-11,
                 )
@@ -344,7 +349,7 @@ def test_mixed_hessians_against_flat_component_derivatives(geometry):
         _assert_grade(result, p + 1, q + 1, dim)
         if p < dim and q < dim:
             expected = _mixed_hessian_components(values, hessian, p, q)
-            assert_l2_close(result, _coefficient(expected), mesh, tol=2e-6)
+            assert_l2_close(result, coefficient_from_array(expected), mesh, tol=2e-6)
         else:
             assert dg.is_formal_zero(result) or result.is_zero
         adjoint = manifold.MixedCovHessianAdjoint(polynomial * phi)
@@ -353,7 +358,7 @@ def test_mixed_hessians_against_flat_component_derivatives(geometry):
             expected = _mixed_adjoint_components(
                 values, hessian, np.linalg.inv(metric), p, q
             )
-            assert_l2_close(adjoint, _coefficient(expected), mesh, tol=2e-6)
+            assert_l2_close(adjoint, coefficient_from_array(expected), mesh, tol=2e-6)
         else:
             assert dg.is_formal_zero(adjoint)
 
@@ -431,9 +436,9 @@ def test_mixed_covariant_hessian_assembles(
         entries = (1, 0, 0, 0) if adjoint else (0, 0, 0, 1)
         phi = dg.TensorField(u * CF(entries, dims=(2, 2)), "11")
     else:
-        area = _alternating_basis(2, (0, 1))
+        area = alternating_basis(2, (0, 1))
         phi = dg.DoubleForm(
-            u * _coefficient(np.multiply.outer(area, area)), p=2, q=2, dim=2
+            u * coefficient_from_array(np.multiply.outer(area, area)), p=2, q=2, dim=2
         )
 
     if adjoint:
@@ -509,7 +514,6 @@ def test_f_action_rejects_invalid_sigma():
 def test_scalar_doubleform_projects_without_an_edge_tangent(
     left, right, make_unit_square_mesh
 ):
-    mesh = make_unit_square_mesh(maxh=0.7)
     manifold = dg.RiemannianManifold(Id(2))
     scalar = manifold.DividedMetricPower(0)
     result = manifold.ProjectDoubleForm(scalar, left=left, right=right)
@@ -519,6 +523,7 @@ def test_scalar_doubleform_projects_without_an_edge_tangent(
     if p < 0 or q < 0:
         assert dg.is_formal_zero(result)
     else:
+        mesh = make_unit_square_mesh(maxh=0.7)
         assert_l2_close(result, CF(1), mesh, tol=1e-13)
 
 
