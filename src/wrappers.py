@@ -5,6 +5,7 @@ Python-side wrappers for ngsdiffgeo pybind classes.
 from __future__ import annotations
 
 import importlib
+import math
 import numbers
 import warnings
 import ngsolve
@@ -202,6 +203,25 @@ def _as_doubleform_like(obj, *, dim=None):
         "Wedge: expected DoubleForm or covariant (2,0) TensorField, but received type {}".format(
             type(obj)
         )
+    )
+
+
+def _doubleform_operand(M, phi, operation):
+    """Resolve only unambiguous double-form grades at the public boundary."""
+    _validate_manifold_form(M, phi)
+    if isinstance(phi, FormalZeroDoubleForm):
+        return _with_scalar_dimension(phi, M.dim)
+    if isinstance(phi, _CPP_DoubleForm):
+        return _with_scalar_dimension(phi, M.dim)
+    if isinstance(phi, FormalZeroKForm) and phi.degree == 0:
+        return FormalZeroDoubleForm(0, 0, M.dim, reason=operation)
+    if _is_scalarfield_like(phi):
+        return _scalar_as_doubleform(phi, M.dim)
+    if isinstance(phi, _CPP_TensorField) and phi.covariant_indices == "11":
+        value = _cpp._ScaleCoefficient(phi, ngsolve.CF(1))
+        return as_doubleform(value, p=1, q=1, dim=M.dim)
+    raise TypeError(
+        f"{operation}: expected a DoubleForm, scalar coefficient, or covariant (1,1) tensor"
     )
 
 
@@ -1153,6 +1173,11 @@ def _project_doubleform_formal(
         return FormalZeroDoubleForm(
             p_out, q_out, tf.dim_space, reason="ProjectDoubleForm"
         )
+
+    if tf.degree_left == 0 and tf.degree_right == 0:
+        # Tangential projection has no indices to act on. In particular,
+        # a scalar at a 2D corner needs no edge-tangent projector.
+        return _with_scalar_dimension(tf, M.dim)
 
     out = _CPP_RiemannianManifold.ProjectDoubleForm(
         M, tf, left, right, normal, conormal, project_remaining
@@ -2292,6 +2317,31 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         out = _CPP_RiemannianManifold.CovHessian(self, tf)
         return as_tensorfield(out)
 
+    def MixedCovHessian(self, phi):
+        """Return (d_left d_right + d_right d_left)/2, of grade (p+1,q+1).
+
+        This is the covariant Hessian on scalars and its double-form
+        generalization on higher grades. It differs from ``CovHessian``,
+        which takes two full covariant derivatives of a tensor.
+        """
+        phi = _doubleform_operand(self, phi, "MixedCovHessian")
+        return 0.5 * (
+            self.d_cov(self.d_cov(phi, slot="right"), slot="left")
+            + self.d_cov(self.d_cov(phi, slot="left"), slot="right")
+        )
+
+    def MixedCovHessianAdjoint(self, phi):
+        """Return the formal adjoint, of grade (p-1,q-1).
+
+        The operator is (delta_left delta_right + delta_right delta_left)/2.
+        Boundary terms and boundary conditions are not included.
+        """
+        phi = _doubleform_operand(self, phi, "MixedCovHessianAdjoint")
+        return 0.5 * (
+            self.delta_cov(self.delta_cov(phi, slot="right"), slot="left")
+            + self.delta_cov(self.delta_cov(phi, slot="left"), slot="right")
+        )
+
     def CovHesse(self, tf):
         warnings.warn(
             "CovHesse is deprecated. Use CovHessian instead",
@@ -2381,6 +2431,109 @@ class RiemannianManifold(_CPP_RiemannianManifold):
                 type(tf)
             )
         )
+
+    def FAction(self, sigma, phi):
+        """Act with sigma_i^j on every covariant slot of a double form.
+
+        The second index of the covariant (1,1) tensor ``sigma`` is raised
+        with the inverse metric. Symmetry of sigma is not required. The
+        result has the same grade as phi; on scalars the action is zero.
+        """
+        phi = _doubleform_operand(self, phi, "FAction")
+        _validate_manifold_form(self, sigma)
+        if isinstance(sigma, _CPP_TensorField) and sigma.covariant_indices != "11":
+            raise TypeError("FAction: sigma must be a covariant (1,1) tensor")
+        if isinstance(sigma, (FormalZeroDoubleForm, _CPP_DoubleForm)) and (
+            sigma.degree_left != 1 or sigma.degree_right != 1
+        ):
+            raise ValueError("FAction: sigma must have double-form grade (1,1)")
+        if is_formal_zero(sigma):
+            if not isinstance(sigma, FormalZeroDoubleForm):
+                raise TypeError("FAction: sigma must be a covariant (1,1) tensor")
+            return 0 * phi
+        if not isinstance(sigma, ngsolve.CoefficientFunction) or tuple(sigma.dims) != (
+            self.dim,
+            self.dim,
+        ):
+            raise ValueError("FAction: sigma must have shape (dim,dim)")
+        rank = phi.degree_left + phi.degree_right
+        if is_formal_zero(phi) or rank == 0:
+            return 0 * phi
+        indices = "abcdefgh"[:rank]
+        raised = _cpp._EinsumCoefficient("ij,jk->ik", [sigma, self.G_inv])
+        terms = []
+        for axis, index in enumerate(indices):
+            contracted = indices[:axis] + "z" + indices[axis + 1 :]
+            terms.append(
+                _cpp._EinsumCoefficient(
+                    f"{index}z,{contracted}->{indices}", [raised, phi]
+                )
+            )
+        result = terms[0]
+        for term in terms[1:]:
+            result = _sum_coefficients(result, term)
+        return as_doubleform(
+            result, p=phi.degree_left, q=phi.degree_right, dim=self.dim
+        )
+
+    def DividedMetricPower(self, k):
+        """Return g wedge ... wedge g / k!, of grade (k,k), for k >= 0."""
+        k = _integer(k, "DividedMetricPower: k")
+        if k < 0:
+            raise ValueError("DividedMetricPower: k must be non-negative")
+        if k > self.dim:
+            return FormalZeroDoubleForm(k, k, self.dim, reason="DividedMetricPower")
+        if k == 0:
+            return DoubleForm(ngsolve.CF(1), p=0, q=0, dim=self.dim)
+        return WedgePower(self.G, k) / math.factorial(k)
+
+    def DividedTrace(self, phi, k=1):
+        """Return Trace**k(phi) / k!, preserving the output double-form grade."""
+        k = _integer(k, "DividedTrace: k")
+        if k < 0:
+            raise ValueError("DividedTrace: k must be non-negative")
+        phi = _doubleform_operand(self, phi, "DividedTrace")
+        if k == 0:
+            return phi
+        result = self.Trace(phi, l=k)
+        if is_formal_zero(result):
+            return result
+        return as_doubleform(
+            result / math.factorial(k),
+            p=phi.degree_left - k,
+            q=phi.degree_right - k,
+            dim=self.dim,
+        )
+
+    def TraceFreeProjector(self, phi):
+        """Orthogonally project a double form onto the kernel of metric trace.
+
+        The original grade is retained, including the zero projection when
+        p+q > dim. The inner product is the normalized double-form metric
+        inner product (``InnerProduct(..., forms=True)``).
+        """
+        phi = _doubleform_operand(self, phi, "TraceFreeProjector")
+        if is_formal_zero(phi):
+            return phi
+        p, q = phi.degree_left, phi.degree_right
+        if p + q > self.dim:
+            return 0 * phi
+        result = phi
+        traced = phi
+        for k in range(1, min(p, q) + 1):
+            traced = self.DividedTrace(traced) / k
+            coefficient = (-1) ** k / math.comb(self.dim - p - q + k + 1, k)
+            result = result + coefficient * Wedge(self.DividedMetricPower(k), traced)
+        return result
+
+    def BianchiAdjoint(self, phi):
+        """Return trans(s(trans(phi))), of grade (p-1,q+1).
+
+        This is the adjoint of ``s`` for the normalized double-form metric
+        inner product (``InnerProduct(..., forms=True)``).
+        """
+        phi = _doubleform_operand(self, phi, "BianchiAdjoint")
+        return self.s(phi.trans).trans
 
     def SlotInnerProduct(self, tf, vb=ngsolve.VOL, forms=True):
         _validate_manifold_form(self, tf, vb)

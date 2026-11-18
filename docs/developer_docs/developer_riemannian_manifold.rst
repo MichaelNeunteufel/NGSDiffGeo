@@ -209,7 +209,8 @@ does not lose its source operand.
 matrix path dualizes the complete alternating Hessian with two contravariant
 Levi-Civita tensors. Both output axes are contravariant; a single curl with
 mixed variance is not an incompatibility operator. The two-dimensional
-scalar curl-curl convention is retained.
+scalar curl-curl convention is retained. See :doc:`../double_form_operators`
+for the normalization.
 
 ``CovDerivative`` and ``CovHessian`` are the canonical Python and C++ binding
 names. ``CovDeriv`` and ``CovHesse`` remain compatibility aliases. The Python

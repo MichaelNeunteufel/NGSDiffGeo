@@ -52,6 +52,7 @@ We gratefully acknowledge support by the Austrian Science Foundation
    tutorials/14_double_forms.ipynb
    tutorials/15_double_forms_covariant_derivatives.ipynb
    tutorials/16_submanifold_geometry.ipynb
+   double_form_operators
 
 .. toctree::
    :caption: Developer Guide

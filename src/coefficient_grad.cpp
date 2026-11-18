@@ -35,6 +35,18 @@ namespace ngfem
         {
             if (this == var)
                 return dir;
+            // When native assembly differentiates with respect to a
+            // gradient or Hessian proxy in the evaluator, that proxy is
+            // an independent variable for the partial derivative.
+            if (auto proxy = dynamic_cast<const ProxyFunction *>(var);
+                proxy && proxy->Primary())
+            {
+                bool in_evaluator = false;
+                evaluator->TraverseDAG([&](const CoefficientFunction &node)
+                                       { in_evaluator |= &node == var; });
+                if (in_evaluator)
+                    return evaluator->Diff(var, dir);
+            }
             return Rebuild({operands[0]->Diff(var, dir)});
         }
         shared_ptr<CoefficientFunction> NestedGradient(int next_dim, bool next_surface) const;

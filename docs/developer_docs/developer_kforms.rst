@@ -154,6 +154,12 @@ sign when the sum of the two input degrees is odd. Regression tests compare
 every positive-bigrade basis form in dimensions two and three with an
 independent component contraction, including unequal block parities.
 
+The public composite operators described in :doc:`../double_form_operators`
+live in the Python manifold wrapper. They reuse the primitive operators and
+retain double-form degrees at scalar and formal-zero endpoints. Keep their
+algebraic tests independent of the composition under test, using component
+formulas or explicit kernels of the metric trace where appropriate.
+
 The Hodge operations validate their input and ambient dimension in C++ before
 taking zero shortcuts. The intrinsic dimension is the ambient dimension minus
 zero, one, or two for ``VOL``, ``BND``, or ``BBND``. Component axes still
