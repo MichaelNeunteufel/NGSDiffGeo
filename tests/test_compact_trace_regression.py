@@ -57,6 +57,7 @@ def test_compact_trace_matches_first_slot_contraction(
     )
 
 
+@pytest.mark.native_jit
 @pytest.mark.parametrize(
     ("dim", "p", "q"), [(2, 1, 2), (2, 2, 1), (3, 2, 3), (3, 3, 2), (3, 2, 2)]
 )

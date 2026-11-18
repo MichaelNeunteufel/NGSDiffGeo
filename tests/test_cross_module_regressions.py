@@ -183,7 +183,9 @@ def test_proxy_derivative_in_analytic_direction(hessian, make_unit_square_mesh):
 
 
 @pytest.mark.parametrize("hessian", [False, True])
-@pytest.mark.parametrize("realcompile", [False, True])
+@pytest.mark.parametrize(
+    "realcompile", [False, pytest.param(True, marks=pytest.mark.native_jit)]
+)
 def test_compiled_proxy_derivative_matches_native(hessian, realcompile, symbolic_assembly, make_unit_square_mesh):
     mesh = make_unit_square_mesh(maxh=0.7)
     fes = H1(mesh, order=3)

@@ -9,6 +9,9 @@ import sys
 import pytest
 
 
+pytestmark = pytest.mark.benchmark_smoke
+
+
 _EXPECTED_PAIRS = {
     "core": {
         "k_component",

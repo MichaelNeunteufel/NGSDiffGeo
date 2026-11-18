@@ -132,6 +132,7 @@ def test_scalar_double_wedge_jacobian_keeps_operand_identity(make_unit_square_me
     assert_l2_close(wedge.Diff(b), a, mesh, tol=1e-12)
 
 
+@pytest.mark.native_jit
 @pytest.mark.parametrize("rank,n", [(0, 2), (1, 1), (2, 2), (3, 3), (4, 4)])
 @pytest.mark.parametrize("scale", [1, 1 + 2j])
 def test_alternation_components_compilation_and_pickle(
@@ -268,6 +269,7 @@ def test_double_wedge_matches_independent_block_formulas(
     )
 
 
+@pytest.mark.native_jit
 @pytest.mark.parametrize("kind", ["block_left", "block_right", "wedge", "scalar_wedge"])
 @pytest.mark.parametrize("scale", [1, 1 + 2j])
 def test_block_and_wedge_compilation_and_pickle(

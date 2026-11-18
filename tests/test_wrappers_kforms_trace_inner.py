@@ -217,6 +217,7 @@ def test_doubleform_trace_l_parameter(make_unit_square_mesh, rm_euclidean_2d):
     assert l2_norm(trace3, mesh) == pytest.approx(0)
 
 
+@pytest.mark.native_jit
 def test_compact_doubleform_trace_preserves_symbolic_operations(
     make_unit_square_mesh,
 ):
@@ -509,6 +510,7 @@ def test_metric_inner_product_keeps_dense_fallback_for_unproven_forms(
     assert l2_error(result_df, expected_df, mesh) < 1e-11
 
 
+@pytest.mark.native_jit
 def test_compact_metric_inner_product_metric_derivative_realcompiles(
     make_unit_square_mesh,
 ):

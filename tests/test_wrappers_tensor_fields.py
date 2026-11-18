@@ -478,6 +478,7 @@ def test_complex_scalar_tensorfield_evaluates_like_wrapped_coefficient():
         assert tensor(point) == pytest.approx(tensor.coef(point))
 
 
+@pytest.mark.native_jit
 @pytest.mark.parametrize("scale", [1, 1 + 2j])
 def test_tensorfield_compile_preserves_values(scale, monkeypatch):
     monkeypatch.setenv("CCACHE_DISABLE", "1")
@@ -498,6 +499,7 @@ def test_tensorfield_compile_preserves_values(scale, monkeypatch):
         assert abs(l2_inner(compiled, tensor.coef, mesh)) < 1e-12
 
 
+@pytest.mark.native_jit
 def test_derived_tensorfield_compile_preserves_values(
     make_unit_square_mesh,
     monkeypatch,

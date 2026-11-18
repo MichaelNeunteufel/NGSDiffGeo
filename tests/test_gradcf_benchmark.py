@@ -7,6 +7,9 @@ import sys
 import pytest
 
 
+pytestmark = pytest.mark.benchmark_smoke
+
+
 @pytest.mark.parametrize(
     ("mode", "expected_simd"),
     [

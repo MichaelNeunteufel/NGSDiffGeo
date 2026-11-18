@@ -21,6 +21,16 @@ add_ngsolve_addon(
   src/kforms_bindings.cpp
 )
 
+option(NGSDIFFGEO_COVERAGE "Instrument the extension for Clang source coverage" OFF)
+if(NGSDIFFGEO_COVERAGE)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "^(AppleClang|Clang)$")
+    message(FATAL_ERROR "NGSDIFFGEO_COVERAGE requires Clang")
+  endif()
+  target_compile_options(${addon_name} PRIVATE
+    -fprofile-instr-generate -fcoverage-mapping)
+  target_link_options(${addon_name} PRIVATE -fprofile-instr-generate)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   # NGSolve's C++ libraries use the Python C API.  Extension modules obtain

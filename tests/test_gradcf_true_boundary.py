@@ -102,7 +102,14 @@ def test_gridfunction_normal_derivative_on_true_boundary(dim, simd):
 
 
 @pytest.mark.parametrize("dim", [2, 3])
-@pytest.mark.parametrize("mode", ["graph", "native", "pickled-graph"])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "graph",
+        pytest.param("native", marks=pytest.mark.native_jit),
+        "pickled-graph",
+    ],
+)
 def test_compiled_gradient_of_volume_only_operator_on_true_boundary(dim, mode):
     mesh = _mesh(dim)
     value, _ = _polynomial(dim)

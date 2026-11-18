@@ -7,6 +7,9 @@ import sys
 import pytest
 
 
+pytestmark = pytest.mark.benchmark_smoke
+
+
 @pytest.mark.parametrize("simd", [False, True])
 def test_covariant_inner_benchmark_smoke(simd):
     benchmark = (

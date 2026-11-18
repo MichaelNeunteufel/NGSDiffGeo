@@ -426,6 +426,7 @@ def test_compact_hodge_non_alternating_symbolic_direction(
     assert_l2_close(contracted, expected, mesh, tol=1e-9)
 
 
+@pytest.mark.native_jit
 @pytest.mark.parametrize(
     "value",
     [

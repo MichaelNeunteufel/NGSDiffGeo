@@ -229,6 +229,7 @@ def test_hessecf_supports_tensor_valued_proxy_with_derivative_axes_first(
     boundary_form.Assemble()
 
 
+@pytest.mark.native_jit
 @pytest.mark.parametrize("complex_scale", [1.0, 1.0 + 2.0j])
 def test_gradcf_values_compilation_and_pickle(complex_scale):
     mesh = Mesh(unit_square.GenerateMesh(maxh=0.4))
@@ -258,7 +259,9 @@ def test_gradcf_values_compilation_and_pickle(complex_scale):
         assert _l2_error(compiled, expected, mesh) < 2e-11
 
 
-@pytest.mark.parametrize("realcompile", [False, True])
+@pytest.mark.parametrize(
+    "realcompile", [False, pytest.param(True, marks=pytest.mark.native_jit)]
+)
 def test_gradcf_compiled_inner_preserves_values_metadata_and_pickle(
     realcompile,
     monkeypatch,

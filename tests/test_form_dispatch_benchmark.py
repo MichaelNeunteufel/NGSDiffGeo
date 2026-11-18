@@ -6,6 +6,11 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
+
+pytestmark = pytest.mark.benchmark_smoke
+
 
 def test_form_dispatch_benchmark_all_operations():
     benchmark = (

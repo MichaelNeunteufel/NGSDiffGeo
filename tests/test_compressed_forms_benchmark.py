@@ -9,6 +9,9 @@ import sys
 import pytest
 
 
+pytestmark = pytest.mark.benchmark_smoke
+
+
 _HIGH_ORDER_WORKLOADS = (
     ("kform_wedge_4_4d", (4,), 4**4, 1),
     ("double_form_wedge_31_4d", (3, 1), 4**4, 16),

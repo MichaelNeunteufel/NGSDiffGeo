@@ -9,6 +9,9 @@ import sys
 import pytest
 
 
+pytestmark = pytest.mark.benchmark_smoke
+
+
 @pytest.mark.parametrize(
     ("backend", "retained_pipelines"),
     [("scalar", 0), ("simd", 2)],

@@ -8,6 +8,9 @@ import sys
 import pytest
 
 
+pytestmark = pytest.mark.benchmark_smoke
+
+
 def _report(construction, evaluation):
     return {
         "benchmark": "compressed_forms_mvp",

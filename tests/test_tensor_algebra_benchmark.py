@@ -5,6 +5,11 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
+
+pytestmark = pytest.mark.benchmark_smoke
+
 
 def test_tensor_algebra_benchmark_smoke(tmp_path):
     benchmark = (

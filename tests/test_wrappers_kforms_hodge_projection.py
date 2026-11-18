@@ -68,6 +68,7 @@ def test_doubleform_hodge_star_left_right_inverse(make_unit_cube_mesh, rm_euclid
     assert l2_error(back_right, df, mesh) == pytest.approx(0)
 
 
+@pytest.mark.native_jit
 def test_compact_doubleform_hodge_preserves_symbolic_operations(
     make_unit_cube_mesh,
 ):

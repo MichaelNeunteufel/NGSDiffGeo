@@ -9,6 +9,9 @@ import sys
 import pytest
 
 
+pytestmark = pytest.mark.benchmark_smoke
+
+
 @pytest.mark.parametrize("mode", ("construction", "compile", "application", "all"))
 def test_revision_forms_benchmark_modes(mode):
     benchmark = (
@@ -143,6 +146,7 @@ def test_revision_forms_pipeline_memory_worker():
     assert report["peak_rss_delta_bytes"] >= 0
 
 
+@pytest.mark.native_jit
 def test_revision_forms_realcompile_mode():
     benchmark = (
         Path(__file__).resolve().parents[1]
@@ -198,6 +202,7 @@ def test_revision_forms_realcompile_mode():
     assert sample["values"]["simd"]["realcompiled_simd_active"]
 
 
+@pytest.mark.native_jit
 def test_revision_forms_realcompile_timeout_is_censored():
     benchmark = (
         Path(__file__).resolve().parents[1]

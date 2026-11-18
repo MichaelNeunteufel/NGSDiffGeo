@@ -212,6 +212,7 @@ def test_form_jacobian_contracts_to_directional_derivative(name, make_unit_squar
     assert_l2_close(contracted, result, mesh, tol=1e-9)
 
 
+@pytest.mark.native_jit
 @pytest.mark.parametrize("kind", ["wedge", "d", "star", "transpose"])
 @pytest.mark.parametrize("scale", [1, 1+2j])
 def test_symbolic_form_graphs_compile_and_pickle(kind, scale, make_unit_square_mesh, monkeypatch):
@@ -242,6 +243,7 @@ def test_symbolic_form_graphs_compile_and_pickle(kind, scale, make_unit_square_m
         assert_l2_close(Norm(candidate-expected),CF(0),mesh,tol=1e-10)
 
 
+@pytest.mark.native_jit
 def test_compact_kform_arithmetic_chain_preserves_public_contract(
     make_unit_square_mesh, monkeypatch
 ):
@@ -286,6 +288,7 @@ def test_compact_kform_arithmetic_chain_preserves_public_contract(
         assert_l2_close(candidate, expected, mesh, tol=1e-10)
 
 
+@pytest.mark.native_jit
 def test_compact_doubleform_arithmetic_chain_preserves_public_contract(
     make_unit_square_mesh, monkeypatch
 ):
