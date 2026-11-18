@@ -74,4 +74,5 @@ archs = ["universal2"]
 markers = [
     "native_jit: runs NGSolve's native C++ compilation",
     "benchmark_smoke: exercises a benchmark command or report comparison",
+    "slow_integration: runs a costly numerical integration or assembly case",
 ]

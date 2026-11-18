@@ -23,17 +23,18 @@
 
 ## Running Tests
 
-The full Python suite runs with `python -m pytest -q tests`. For a faster local
-run, select cases that can run without native C++ compilation or the benchmark
-commands.
+The full Python suite runs with `python -m pytest -q tests`. The faster local
+run excludes native C++ compilation, benchmark commands, and costly
+integration or assembly cases.
 
 ```sh
-python -m pytest -q tests -m 'not native_jit and not benchmark_smoke'
+python -m pytest -q tests -m 'not native_jit and not benchmark_smoke and not slow_integration'
 ```
 
 Tests marked `native_jit` may also compare native compilation with graph
-compilation or direct evaluation. Use `-m 'native_jit or benchmark_smoke'` to
-run the cases omitted above.
+compilation or direct evaluation. Use
+`-m 'native_jit or benchmark_smoke or slow_integration'` to run the cases
+omitted above.
 
 ## Coverage
 

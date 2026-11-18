@@ -98,7 +98,11 @@ def test_covinc_linear_regression_and_quadratic_normalization(simd):
         assert sum(linear.vec.FV().NumPy()) == pytest.approx(expected, abs=3e-8)
 
 
-@pytest.mark.parametrize("matrix_space", [False, True], ids=["scalar-H1", "matrix-H1"])
+@pytest.mark.parametrize(
+    "matrix_space",
+    [False, pytest.param(True, marks=pytest.mark.slow_integration)],
+    ids=["scalar-H1", "matrix-H1"],
+)
 @pytest.mark.parametrize("curved", [False, True], ids=["flat", "curved"])
 def test_covinc_matrix_assembles_h1_proxies(matrix_space, curved):
     netgen_mesh = NetgenMesh(dim=3)

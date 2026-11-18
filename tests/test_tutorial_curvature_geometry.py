@@ -1,6 +1,7 @@
 """Check tutorial geometry terms without running refinement studies or solvers."""
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import ngsolve as ngs
 import ngsolve.fem as fem
@@ -100,16 +101,22 @@ def test_covariant_tutorial_second_derivative_identities(identity):
     cells = json.loads(path.read_text(encoding="utf-8"))["cells"]
     sources = [''.join(cell["source"]) for cell in cells
                if cell["cell_type"] == "code"]
+    namespace = {}
+    exec(compile(sources[0], str(path), "exec"), namespace)
     if identity == "hessian":
+        # Use a coarse cube for the integration-by-parts regression.
+        generate_mesh = namespace["unit_cube"].GenerateMesh
+        namespace["unit_cube"] = SimpleNamespace(
+            GenerateMesh=lambda **options: generate_mesh(**(options | {"maxh": 0.4}))
+        )
         setup = next(source for source in sources
                      if "metric = dg.WarpedProduct().metric" in source)
         check = next(source for source in sources
                      if "mf.InnerProduct(mf.CovDiv(B), mf.CovDerivative(f))" in source)
-        selected = (sources[0], setup, check)
+        selected = (setup, check)
     else:
         check = next(source for source in sources
                      if "lhs = Integrate" in source and "mf.CovInc(C, True)" in source)
-        selected = (sources[0], check)
-    namespace = {}
+        selected = (check,)
     for source in selected:
         exec(compile(source, str(path), "exec"), namespace)
