@@ -57,14 +57,16 @@ def test_compact_trace_matches_first_slot_contraction(
     )
 
 
-@pytest.mark.native_jit
+@pytest.mark.parametrize(
+    "mode",
+    ["direct", "graph", pytest.param("native", marks=pytest.mark.native_jit)],
+)
 @pytest.mark.parametrize(
     ("dim", "p", "q"), [(2, 1, 2), (2, 2, 1), (3, 2, 3), (3, 3, 2), (3, 2, 2)]
 )
 def test_compact_trace_scalar_simd_and_compilation(
-    dim, p, q, make_unit_square_mesh, make_unit_cube_mesh, monkeypatch
+    dim, p, q, mode, make_unit_square_mesh, make_unit_cube_mesh, monkeypatch
 ):
-    monkeypatch.setenv("CCACHE_DISABLE", "1")
     mesh = (
         make_unit_square_mesh(maxh=0.7) if dim == 2 else make_unit_cube_mesh(maxh=0.9)
     )
@@ -84,18 +86,20 @@ def test_compact_trace_scalar_simd_and_compilation(
     weights = coefficient_from_array(
         np.arange(1, dim ** (p + q - 2) + 1).reshape((dim,) * (p + q - 2))
     )
-    for value in (
-        trace,
-        trace.Compile(realcompile=False, maxderiv=0),
-        trace.Compile(realcompile=True, wait=True, maxderiv=0),
-    ):
-        for simd in (False, True):
-            residual = LinearForm(space)
-            integrator = SymbolicLFI(
-                InnerProduct(value - expected, weights) * test,
-                simd_evaluate=simd,
-            )
-            residual += integrator
-            residual.Assemble()
-            assert integrator.simd_evaluate is simd
-            assert np.linalg.norm(residual.vec.FV().NumPy()) < 1e-12
+    value = trace
+    if mode == "graph":
+        value = trace.Compile(realcompile=False, maxderiv=0)
+    elif mode == "native":
+        monkeypatch.setenv("CCACHE_DISABLE", "1")
+        value = trace.Compile(realcompile=True, wait=True, maxderiv=0)
+
+    for simd in (False, True):
+        residual = LinearForm(space)
+        integrator = SymbolicLFI(
+            InnerProduct(value - expected, weights) * test,
+            simd_evaluate=simd,
+        )
+        residual += integrator
+        residual.Assemble()
+        assert integrator.simd_evaluate is simd
+        assert np.linalg.norm(residual.vec.FV().NumPy()) < 1e-12
