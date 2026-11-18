@@ -964,6 +964,17 @@ namespace ngfem
                 ScalarFieldCF(SymbolicMetricInnerProductCF(c1, c2, metrics, axes), dim));
         }
 
+        if (vb == VOL && !forms && cov_ind1 == "111" && cov_ind2 == "111")
+        {
+            // Raise each slot separately. With dense tensors this takes O(d^4)
+            // operations instead of summing over six independent indices.
+            // A final einsum also preserves the bilinear complex convention.
+            auto raised = SymbolicEinsumCF("ia,abc->ibc", {metric_inv, c2});
+            raised = SymbolicEinsumCF("jb,ibc->ijc", {metric_inv, raised});
+            raised = SymbolicEinsumCF("kc,ijc->ijk", {metric_inv, raised});
+            return ScalarFieldCF(SymbolicEinsumCF("ijk,ijk->", {c1, raised}), dim);
+        }
+
         auto meta = c1->Meta();
         string signature_c1 = meta.Sig();
         string signature_c2 = signature_c1;
