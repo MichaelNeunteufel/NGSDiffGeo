@@ -71,6 +71,18 @@ Surface evaluation supports both NGSolve boundary layouts:
 The result still has ``dim`` ambient components. ``surface=True`` changes the
 derivative map, not the result shape.
 
+For ``surface=False``, true boundary rules instead evaluate the full ambient
+gradient through the adjacent volume element. The evaluator delegates this
+mapping to NGSolve's ``BoundaryFromVolumeCF`` adapter, preserving facet
+orientation and curved geometry. Its child evaluation context is volume with
+an element-boundary rule. This retains normal derivatives, including those
+needed by the second fundamental form and mean curvature. A surface-only
+mesh without an adjacent volume element raises an explicit error.
+
+This changes coefficient evaluation, not the integration domain: ``ds`` still
+integrates the physical boundary, whereas ``dx(element_boundary=True)`` sums
+all element sides. The two measures are not interchangeable.
+
 
 NGSolve coefficient-function contract
 --------------------------------------
@@ -83,6 +95,9 @@ The custom coefficient node follows the standard NGSolve graph interfaces:
   points itself. NGSolve builds with this hook omit the otherwise unused child
   evaluation at the original rule when compiling the graph. The child remains
   visible to context checks, symbolic operations and nonzero-pattern analysis.
+* ``RestrictsDefinition`` and ``LocallyDefinedOn`` propagate material
+  restrictions through composed and compiled gradients. On a true boundary,
+  the local check uses the neighboring volume elements.
 * ``Transform`` preserves the surface flag and uses NGSolve's replacement
   cache.
 * Directional ``Diff`` differentiates the child and reconstructs ``GradCF``.
@@ -99,11 +114,10 @@ NGSolve's native ``ProxyFunction``.
 SIMD support
 ------------
 
-Native SIMD evaluation currently covers real, non-surface
-``GradCoefficientFunction`` objects on full-dimensional mapped rules. This
-also covers element-boundary rules represented through the volume
-transformation. SIMD and scalar evaluation use the same stencil and physical
-derivative convention.
+Native SIMD evaluation covers real, non-surface ``GradCoefficientFunction``
+objects on full-dimensional mapped rules, element-boundary rules, and true
+boundary rules mapped through the adjacent volume element. SIMD and scalar
+evaluation use the same stencil and physical derivative convention.
 
 The following modes deliberately raise ``ExceptionNOSIMD`` so the enclosing
 integrator can retry with scalar evaluation:

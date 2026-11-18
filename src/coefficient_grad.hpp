@@ -3,6 +3,7 @@
 
 #include <coefficient.hpp>
 #include <diffop.hpp>
+#include <meshaccess.hpp>
 #include <symbolicintegrator.hpp>
 
 #include <array>
@@ -52,6 +53,8 @@ namespace ngfem
      * Derivatives are computed by a fourth-order centered stencil in reference
      * coordinates and mapped to physical coordinates. In surface mode the
      * reference derivative is mapped through the tangential pseudoinverse.
+     * Full gradients on a true boundary are evaluated from the adjacent volume
+     * element, retaining the normal derivative as well as tangential ones.
      */
     template <int D>
     class GradCoefficientFunction
@@ -100,6 +103,41 @@ namespace ngfem
             if (!cf)
                 throw Exception("GradCF: input coefficient is null");
             return *cf;
+        }
+
+        std::shared_ptr<CoefficientFunction> BoundaryFromVolume() const
+        {
+            // Reuse NGSolve's facet orientation, curved mapping and SIMD
+            // packing. The adapter holds this gradient only for the duration
+            // of evaluation, so there is no owning cycle or shared cache.
+            return ngcomp::MakeBoundaryFromVolumeCoefficientFunction(
+                std::const_pointer_cast<CoefficientFunction>(
+                    this->shared_from_this()));
+        }
+
+        static void RequireAdjacentVolume(const ElementTransformation &trafo)
+        {
+            const auto *mesh = static_cast<const ngcomp::MeshAccess *>(
+                trafo.GetMesh());
+            if (!mesh || trafo.VB() != BND)
+                throw Exception(
+                    "GradCF: a full boundary gradient requires an adjacent "
+                    "volume mesh element");
+            ArrayMem<int, 2> elements;
+            mesh->GetFacetElements(mesh->GetElFacets(trafo.GetElementId())[0], elements);
+            if (elements.Size() == 0)
+                throw Exception(
+                    "GradCF: a full boundary gradient requires an adjacent "
+                    "volume mesh element");
+        }
+
+        template <typename MIR, typename T, ORDERING ORD>
+        void T_EvaluateBoundary(
+            const MIR &bmir,
+            BareSliceMatrix<T, ORD> values) const
+        {
+            RequireAdjacentVolume(bmir.GetTransformation());
+            BoundaryFromVolume()->Evaluate(bmir, values);
         }
 
         // Volume and intrinsic boundary rules differ only in reference
@@ -438,9 +476,40 @@ namespace ngfem
             BASE::DoArchive(ar);
         }
 
+        // Parent and compiled nodes use these hooks to select a volume
+        // side where the gradient's independently evaluated input exists.
+        bool RestrictsDefinition() const override
+        {
+            return c1->DefinitionRestricted();
+        }
+
+        bool LocallyDefinedOn(const ElementTransformation &trafo) const override
+        {
+            if (!surface && trafo.VB() == BND && trafo.GetMesh())
+            {
+                RequireAdjacentVolume(trafo);
+                return BoundaryFromVolume()->DefinedOn(trafo);
+            }
+            return c1->DefinedOn(trafo);
+        }
+
         bool DefinedOn(const ElementTransformation &trafo) override
         {
-            return c1->DefinedOn(trafo);
+            return LocallyDefinedOn(trafo);
+        }
+
+        const CFContext *InputContext(
+            const CFContext &context, CFContext &buffer) const override
+        {
+            if (surface || context.EvalVB() != BND)
+                return &context;
+            // The child graph is differentiated on the volume facet, even
+            // when the containing expression is integrated with true ds.
+            buffer = context;
+            buffer.vb = VOL;
+            buffer.element_vb = BND;
+            buffer.skeleton = false;
+            return &buffer;
         }
 
         void CalcEquivalenceKey() override
@@ -510,6 +579,11 @@ namespace ngfem
                     if (surface)
                         throw ExceptionNOSIMD(
                             "GradCF(surface) has no native SIMD evaluator");
+                    if (bmir.DimSpace() == D && bmir.DimElement() == D - 1)
+                    {
+                        T_EvaluateBoundary(bmir, values);
+                        return;
+                    }
                     if (bmir.DimSpace() != D || bmir.DimElement() != D)
                         throw Exception(
                             "GradCF: SIMD mapped integration rule has "
@@ -526,6 +600,11 @@ namespace ngfem
             {
                 if (!surface)
                 {
+                    if (bmir.DimSpace() == D && bmir.DimElement() == D - 1)
+                    {
+                        T_EvaluateBoundary(bmir, values);
+                        return;
+                    }
                     if (bmir.DimSpace() != D || bmir.DimElement() != D)
                         throw Exception(
                             "GradCF: mapped integration rule has incompatible "

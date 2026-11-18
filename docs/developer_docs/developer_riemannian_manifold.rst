@@ -34,6 +34,13 @@ publishes it atomically. Keep this dispatch centralized:
 public curvature accessors must not independently reconstruct one of the three
 source paths.
 
+For Regge grid-function metrics, the second fundamental form, mean curvature
+and geodesic curvature evaluate their complete boundary expression through
+the adjacent volume element on true boundary rules. This avoids using a
+rank-deficient tangential metric trace where the full metric inverse is
+needed. Volume and element-boundary rules pass through unchanged. Proxy
+boundary assembly retains NGSolve's native proxy semantics.
+
 The constructor retains whether the metric graph contains a trial proxy in
 ``has_trial`` for future trial-dependent dispatch. It also retains ``det_g`` as
 the unique determinant node used by the volume density and by any future

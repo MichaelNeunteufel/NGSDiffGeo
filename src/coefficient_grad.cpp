@@ -450,6 +450,10 @@ Differentiate a coefficient function in physical coordinates.
 The derivative direction is the first result axis, so the output dimensions
 are ``(dim, *cf.dims)``. Proxy expressions use NGSolve's symbolic gradient
 operators. Pure coefficient graphs use fourth-order numerical differentiation.
+On a true boundary (``ds``), full numerical gradients are evaluated from the
+adjacent volume element, retaining normal derivatives. At material interfaces,
+the first adjacent element on which the input is defined is used, following
+NGSolve's ``BoundaryFromVolumeCF`` convention.
 With ``surface=True``, the result is the tangential surface gradient in ambient
 coordinates.
 )doc",

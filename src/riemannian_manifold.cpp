@@ -743,6 +743,12 @@ namespace ngfem
     shared_ptr<DoubleFormCoefficientFunction> RiemannianManifold::GetSecondFundamentalForm() const
     {
         EnsureCurvature();
+        // A Regge boundary trace contains only the tangential-tangential
+        // metric. The normal and connection need the full volume metric, so
+        // evaluate the complete expression on the adjacent volume facet.
+        if (is_regge && !is_proxy)
+            return DoubleFormCF(
+                ngcomp::MakeBoundaryFromVolumeCoefficientFunction(SFF), 1, 1, dim);
         return SFF;
     }
     shared_ptr<ScalarFieldCoefficientFunction> RiemannianManifold::GetGeodesicCurvature() const
@@ -750,12 +756,22 @@ namespace ngfem
         if (dim != 2)
             throw Exception("In RMF: Geodesic curvature only available in 2D");
         EnsureCurvature();
-        return ScalarFieldCF(InnerProduct(SFF * g_tv, g_tv), dim);
+        auto curvature = InnerProduct(SFF * g_tv, g_tv);
+        if (is_regge && !is_proxy)
+            curvature = ngcomp::MakeBoundaryFromVolumeCoefficientFunction(curvature);
+        return ScalarFieldCF(curvature, dim);
     }
 
     shared_ptr<ScalarFieldCoefficientFunction> RiemannianManifold::GetMeanCurvature() const
     {
-        return dynamic_pointer_cast<ScalarFieldCoefficientFunction>(this->Trace(GetSecondFundamentalForm(), 0, 1, BND));
+        EnsureCurvature();
+        // Wrap the complete contraction once; its inverse metric must use the
+        // same volume trace as the second fundamental form.
+        auto curvature = this->Trace(SFF, 0, 1, BND);
+        if (is_regge && !is_proxy)
+            return ScalarFieldCF(
+                ngcomp::MakeBoundaryFromVolumeCoefficientFunction(curvature), dim);
+        return dynamic_pointer_cast<ScalarFieldCoefficientFunction>(curvature);
     }
 
     shared_ptr<ScalarFieldCoefficientFunction> RiemannianManifold::GetAngleDefect() const
