@@ -1,11 +1,13 @@
+import pickle
+
 import pytest
 from netgen.csg import unit_cube
 from netgen.occ import unit_square
-from ngsolve import BBND, BND, VOL, CF, Id, Integrate, Mesh, x, y, z
+from ngsolve import BBND, BND, VOL, CF, Id, Integrate, Mesh, ZeroCF, x, y, z
 from ngsolve.fem import Einsum
 
 import ngsdiffgeo as dg
-from tests._helpers import l2_norm
+from tests._helpers import assert_l2_close, l2_norm
 
 
 def test_contract_slot_formal_preserves_negative_degree_propagation():
@@ -136,6 +138,74 @@ def test_materialize_zero_preserves_representable_type():
     assert mat.degree_left == 1
     assert mat.degree_right == 1
     assert l2_norm(mat, mesh) < 1e-12
+
+
+@pytest.mark.parametrize(
+    "formal",
+    [
+        dg.FormalZeroKForm(0, 0),
+        dg.FormalZeroKForm(2, 2),
+        dg.FormalZeroKForm(3, 2),
+        dg.FormalZeroDoubleForm(0, 0, 0),
+        dg.FormalZeroDoubleForm(2, 2, 2),
+    ],
+)
+def test_materialized_zero_keeps_shape_symbolics_and_archive(formal):
+    concrete = dg.materialize_zero(formal)
+    dims = tuple(concrete.dims)
+    area = CF((0, 1, -1, 0), dims=(2, 2))
+    if not dims:
+        direction = CF(1)
+    elif len(dims) == 2:
+        direction = area
+    elif len(dims) == 4:
+        direction = Einsum("ij,kl->ijkl", area, area)
+    else:
+        direction = ZeroCF(dims)
+    concrete, expression = pickle.loads(pickle.dumps((concrete, 2 * concrete)))
+    assert concrete.dim_space == formal.dim_space
+    assert tuple(concrete.dims) == dims
+    if isinstance(formal, dg.FormalZeroKForm):
+        assert concrete.degree == formal.degree
+    else:
+        assert (concrete.degree_left, concrete.degree_right) == (
+            formal.degree_left, formal.degree_right
+        )
+    mesh = Mesh(unit_square.GenerateMesh(maxh=0.7))
+    assert l2_norm(concrete, mesh) < 1e-12
+    assert l2_norm(concrete.Compile(realcompile=False), mesh) < 1e-12
+    assert_l2_close(expression.Diff(concrete, direction), 2 * direction, mesh, tol=1e-12)
+    assert_l2_close(expression.Replace({concrete: direction}), 2 * direction, mesh, tol=1e-12)
+
+
+def test_materialized_zero_supports_maximum_concrete_shape():
+    concrete = dg.materialize_zero(dg.FormalZeroDoubleForm(4, 4, 4))
+    assert tuple(concrete.dims) == (4,) * 8
+    assert concrete.dim == 4 ** 8
+    assert concrete.is_zero
+
+
+@pytest.mark.parametrize(
+    "formal",
+    [dg.FormalZeroKForm(-1, 2), dg.FormalZeroDoubleForm(-1, 1, 2)],
+)
+def test_formal_zero_division_preserves_degree_and_checks_scalar(formal):
+    for divisor in (2, -0.5, 1 + 2j, CF(2), 1 + x, dg.ScalarField(2, dim=2)):
+        assert formal / divisor is formal
+    for divisor in (0, 0.0, 0j):
+        with pytest.raises(ZeroDivisionError, match="divide"):
+            formal / divisor
+    with pytest.raises(TypeError, match="scalar operands"):
+        formal / CF((1, 2))
+    with pytest.raises(ValueError, match="dimension"):
+        formal / dg.ScalarField(2, dim=3)
+
+
+def test_scalar_codifferential_can_be_divided():
+    manifold = dg.RiemannianManifold(Id(2))
+    zero = dg.delta(dg.ScalarField(x), manifold) / 2
+    assert isinstance(zero, dg.FormalZeroKForm)
+    assert (zero.degree, zero.dim_space) == (-1, 0)
 
 
 def test_materialize_zero_rejects_negative_degree():

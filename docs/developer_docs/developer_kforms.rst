@@ -79,9 +79,11 @@ Scalar forms can carry unknown ambient dimension zero. Known dimensions must
 match the manifold. Scalar inner products, slot inner products, and the scalar
 codifferential accept the default unknown dimension, without mutating the input.
 Inner-product results carry the manifold dimension. The scalar codifferential
-retains the existing formal-zero dimension metadata. Hodge operations require
-known ambient dimensions. Python wedge dispatch can infer a scalar operand's
-dimension from the other operand. Component count one
+retains the existing formal-zero dimension metadata. Hodge operations infer an
+unknown scalar dimension from the manifold. Addition, subtraction, scaling,
+and wedge can infer it from the other operand. This contextual promotion does
+not mutate the original field or discard its identity as a symbolic variable.
+Component count one
 does not imply scalar shape: a one-form in dimension one has dimensions
 ``(1,)``, while a scalar has dimensions ``()``.
 
@@ -178,6 +180,9 @@ Python formal-zero objects retain degree information for operations outside
 the concrete form range, including negative degrees. They are distinct from
 full-shaped NGSolve zero coefficients. Preserve the existing dispatch and
 materialization policies when changing a C++ zero shortcut.
+Formal zeros support scalar division, with division by a numeric zero raising
+``ZeroDivisionError``. Materialization uses ``ZeroCF`` without allocating a
+Python tuple of full tensor components; the concrete shape limits still apply.
 
 
 Coefficient-function contracts

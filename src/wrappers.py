@@ -62,6 +62,42 @@ def _common_form_dimension(a, b):
     return da or db or 0
 
 
+def _with_scalar_dimension(form, dim):
+    """Resolve an unknown scalar dimension without losing its symbolic identity."""
+    if not dim or _infer_dim(form) != 0:
+        return form
+    if isinstance(form, FormalZeroKForm) and form.degree == 0:
+        return FormalZeroKForm(0, dim, reason=form.reason)
+    if isinstance(form, FormalZeroDoubleForm) and (
+        form.degree_left == 0 and form.degree_right == 0
+    ):
+        return FormalZeroDoubleForm(0, 0, dim, reason=form.reason)
+    if not isinstance(
+        form, (_CPP_KForm, _CPP_DoubleForm)
+    ) or not _is_scalarfield_like(form):
+        return form
+    # Constructors unwrap an existing form's value. Keep the original form as
+    # a semantic operand so Diff and Replace still see it after promotion.
+    value = _cpp._ScaleCoefficient(form, ngsolve.CF(1))
+    if isinstance(form, _CPP_DoubleForm):
+        return as_doubleform(value, p=0, q=0, dim=dim)
+    return as_scalarfield(value, dim=dim)
+
+
+def _resolve_form_dimensions(left, right):
+    dim = _common_form_dimension(left, right)
+    return _with_scalar_dimension(left, dim), _with_scalar_dimension(right, dim)
+
+
+def _scalar_as_doubleform(form, dim):
+    """Change scalar metadata while keeping a wrapped scalar as an operand."""
+    if isinstance(form, _CPP_DoubleForm):
+        return form
+    if isinstance(form, _CPP_TensorField):
+        form = _cpp._ScaleCoefficient(form, ngsolve.CF(1))
+    return DoubleForm(form, p=0, q=0, dim=dim)
+
+
 def _validate_manifold_form(M, form, vb=ngsolve.VOL):
     if not isinstance(M, _CPP_RiemannianManifold):
         raise TypeError("expected a non-null RiemannianManifold")
@@ -114,6 +150,7 @@ def _scale_form(form, scalar, divide=False):
         if isinstance(scalar, (_CPP_KForm, _CPP_DoubleForm))
         else int(form.dim_space)
     )
+    form = _with_scalar_dimension(form, dim)
     native_real = not divide and isinstance(scalar, numbers.Real)
     if native_real:
         result = (
@@ -235,8 +272,7 @@ def _zero_tensor_cf(rank, dim):
     if rank == 0:
         return 0
     dims = tuple(int(dim) for _ in range(rank))
-    size = int(dim) ** int(rank)
-    return ngsolve.CF(tuple(0 for _ in range(size)), dims=dims)
+    return ngsolve.ZeroCF(dims)
 
 
 def _validate_materialized_zero_shape(rank, dim, name):
@@ -412,7 +448,7 @@ class _KFormOperations:
         return result
 
     def _add(self, other, subtract=False):
-        _common_form_dimension(self, other)
+        self, other = _resolve_form_dimensions(self, other)
         if is_formal_zero_kform(other):
             if not _same_kform_degree(self, other):
                 raise TypeError(
@@ -424,7 +460,7 @@ class _KFormOperations:
                 raise TypeError(
                     "cannot add/subtract forms of different degree/dimension"
                 )
-            return as_doubleform(self, p=0, q=0, dim=self.dim_space)
+            return _scalar_as_doubleform(self, self.dim_space)
         if self.degree == 0 and isinstance(other, _CPP_DoubleForm):
             neutral = _zero_neutral_doubleform_result(
                 self, other, "subtract" if subtract else "add"
@@ -465,7 +501,7 @@ class _KFormOperations:
         return self._add(other, subtract=True)
 
     def __rsub__(self, other):
-        _common_form_dimension(self, other)
+        self, other = _resolve_form_dimensions(self, other)
         left = (
             other
             if isinstance(other, ngsolve.CoefficientFunction)
@@ -640,7 +676,7 @@ class DoubleForm(_CPP_DoubleForm, metaclass=_DoubleFormMeta):
         return other_dim is None or other_dim == self.dim_space
 
     def _add(self, other, subtract=False):
-        _common_form_dimension(self, other)
+        self, other = _resolve_form_dimensions(self, other)
         neutral_op = "subtract" if subtract else "add"
         reason = "sub" if subtract else "add"
         if is_formal_zero_doubleform(other):
@@ -709,6 +745,7 @@ class DoubleForm(_CPP_DoubleForm, metaclass=_DoubleFormMeta):
         return self._add(other, subtract=True)
 
     def __rsub__(self, other):
+        self, other = _resolve_form_dimensions(self, other)
         if self._can_add_scalar(other):
             return self._wrap(_sum_coefficients(other, self, subtract=True))
         return NotImplemented
@@ -776,6 +813,13 @@ class FormalZeroBase:
     def __init__(self, *, reason=None):
         self.reason = reason
 
+    def __truediv__(self, other):
+        _require_scalar(other, type(self).__name__, "/")
+        _common_form_dimension(self, other)
+        if isinstance(other, numbers.Number) and other == 0:
+            raise ZeroDivisionError("cannot divide a formal zero by zero")
+        return self
+
     def __repr__(self):
         attrs = []
         for key in ("degree", "degree_left", "degree_right", "dim_space", "reason"):
@@ -791,6 +835,7 @@ class FormalZeroKForm(FormalZeroBase):
         self.dim_space = _integer(dim, "dim")
 
     def __add__(self, other):
+        self, other = _resolve_form_dimensions(self, other)
         if is_formal_zero_kform(other):
             if not _same_kform_degree(self, other):
                 raise TypeError("cannot add k-forms of different degree/dimension")
@@ -805,6 +850,7 @@ class FormalZeroKForm(FormalZeroBase):
         return self.__add__(other)
 
     def __sub__(self, other):
+        self, other = _resolve_form_dimensions(self, other)
         if is_formal_zero_kform(other):
             if not _same_kform_degree(self, other):
                 raise TypeError("cannot subtract k-forms of different degree/dimension")
@@ -816,6 +862,7 @@ class FormalZeroKForm(FormalZeroBase):
         return NotImplemented
 
     def __rsub__(self, other):
+        self, other = _resolve_form_dimensions(self, other)
         if _kform_degree(other) is not None:
             if not _same_kform_degree(self, other):
                 raise TypeError("cannot subtract k-forms of different degree/dimension")
@@ -849,6 +896,7 @@ class FormalZeroDoubleForm(FormalZeroBase):
         self.dim_space = _integer(dim, "dim")
 
     def __add__(self, other):
+        self, other = _resolve_form_dimensions(self, other)
         if is_formal_zero_doubleform(other):
             neutral = _zero_neutral_doubleform_result(self, other, "add")
             if neutral is not None:
@@ -865,6 +913,7 @@ class FormalZeroDoubleForm(FormalZeroBase):
         return self.__add__(other)
 
     def __sub__(self, other):
+        self, other = _resolve_form_dimensions(self, other)
         if is_formal_zero_doubleform(other):
             neutral = _zero_neutral_doubleform_result(self, other, "subtract")
             if neutral is not None:
@@ -878,6 +927,7 @@ class FormalZeroDoubleForm(FormalZeroBase):
         return NotImplemented
 
     def __rsub__(self, other):
+        self, other = _resolve_form_dimensions(self, other)
         if _doubleform_degrees(other) is not None:
             neutral = _zero_neutral_doubleform_result(other, self, "subtract")
             if neutral is not None:
@@ -1113,6 +1163,7 @@ def _project_doubleform_formal(
 def _hodge_formal(a, M, vb, double, slot, *, inverse):
     slot_id = _parse_slot(slot)
     n = _validate_manifold_form(M, a, vb)
+    a = _with_scalar_dimension(a, M.dim)
     reason = "inv_star" if inverse else "star"
     if is_formal_zero(a) or _star_requires_formal(a, n, slot_id, double=double):
         if isinstance(a, (FormalZeroDoubleForm, _CPP_DoubleForm)) or double:
@@ -1231,12 +1282,14 @@ def _validate_inner_product_compatibility(a, b, *, forms=False):
 
 
 def _prepare_inner_product_operands(a, b, *, dim, forms=False):
+    a = _with_scalar_dimension(a, dim)
+    b = _with_scalar_dimension(b, dim)
     _validate_inner_product_compatibility(a, b, forms=forms)
     if forms and _inner_product_mode(a, b, forms) == "doubleform":
         if _is_scalarfield_like(a):
-            a = DoubleForm(a, p=0, q=0, dim=dim)
+            a = _scalar_as_doubleform(a, dim)
         if _is_scalarfield_like(b):
-            b = DoubleForm(b, p=0, q=0, dim=dim)
+            b = _scalar_as_doubleform(b, dim)
     return a, b
 
 
@@ -1679,6 +1732,9 @@ def as_tensorfield(cf, *, covariant_indices=None, dim=-1):
 
 def _wedge_typed_doubleforms(a, b):
     dim = _common_form_dimension(a, b)
+    if a.dim_space != b.dim_space:
+        a = _with_scalar_dimension(a, dim)
+        b = _with_scalar_dimension(b, dim)
     if a.degree_left + b.degree_left > dim or a.degree_right + b.degree_right > dim:
         return FormalZeroDoubleForm(
             a.degree_left + b.degree_left,
@@ -1792,9 +1848,9 @@ def _hodge(a, M, vb, double, slot, *, inverse):
     n = _validate_manifold_form(M, a, vb)
     if is_formal_zero(a) or _star_requires_formal(a, n, slot_id, double=double):
         return formal_operation(a, M, vb=vb, double=double, slot=slot)
+    a = _with_scalar_dimension(a, M.dim)
     if double or isinstance(a, (DoubleForm, _CPP_DoubleForm)):
-        if not isinstance(a, (DoubleForm, _CPP_DoubleForm)):
-            a = DoubleForm(a, p=0, q=0, dim=M.dim)
+        a = _scalar_as_doubleform(a, M.dim)
         out = operation(a, M, vb, {0: "left", 1: "right", -1: "both"}[slot_id])
         return as_doubleform(out, p=out.degree_left, q=out.degree_right, dim=M.dim)
     out = operation(a, M, vb)
@@ -1817,6 +1873,7 @@ def slot_inner_product(a, M, vb=ngsolve.VOL, forms=True):
         if forms:
             _validate_inner_product_compatibility(a, a, forms=True)
         return as_scalarfield(0, dim=M.dim)
+    a = _with_scalar_dimension(a, M.dim)
     if _is_scalarfield_like(a):
         return as_scalarfield(a, dim=M.dim)
     out = _cpp.slot_inner_product(a, M, vb, forms)
@@ -2329,6 +2386,7 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         _validate_manifold_form(self, tf, vb)
         if is_formal_zero(tf):
             return as_scalarfield(0, dim=self.dim)
+        tf = _with_scalar_dimension(tf, self.dim)
         if _is_scalarfield_like(tf):
             return as_scalarfield(tf, dim=self.dim)
         out = _CPP_RiemannianManifold.SlotInnerProduct(self, tf, vb, forms)
