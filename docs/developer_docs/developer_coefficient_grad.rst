@@ -79,6 +79,10 @@ The custom coefficient node follows the standard NGSolve graph interfaces:
 
 * ``InputCoefficientFunctions`` exposes the child to NGSolve's traversal
   and pattern evaluation.
+* ``UsesInputValues`` returns false: the evaluator samples its child at stencil
+  points itself. NGSolve builds with this hook omit the otherwise unused child
+  evaluation at the original rule when compiling the graph. The child remains
+  visible to context checks, symbolic operations and nonzero-pattern analysis.
 * ``Transform`` preserves the surface flag and uses NGSolve's replacement
   cache.
 * Directional ``Diff`` differentiates the child and reconstructs ``GradCF``.

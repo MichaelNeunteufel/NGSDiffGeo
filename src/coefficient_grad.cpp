@@ -193,11 +193,9 @@ namespace ngfem
 
     shared_ptr<CoefficientFunction> DerivativeDirection(
         const shared_ptr<CoefficientFunction> &var,
-        size_t dim,
-        bool surface,
+        const shared_ptr<CoefficientFunction> &derivative,
         size_t direction)
     {
-        auto derivative = DerivativeOfVariable(var, dim, surface);
         if (var->Dimensions().Size() == 0)
             return MakeComponentCoefficientFunction(derivative, int(direction));
 
@@ -233,14 +231,18 @@ namespace ngfem
         };
         collect(cf);
 
+        Array<shared_ptr<CoefficientFunction>> derivatives;
+        for (auto var : vars)
+            derivatives.Append(DerivativeOfVariable(var, dim, surface));
+
         Array<shared_ptr<CoefficientFunction>> comps(dim);
         for (size_t d = 0; d < dim; d++)
         {
             comps[d] = ZeroCF(cf->Dimensions());
-            for (auto var : vars)
+            for (size_t i = 0; i < vars.Size(); ++i)
             {
-                auto direction = DerivativeDirection(var, dim, surface, d);
-                comps[d] = comps[d] + cf->Diff(var.get(), direction);
+                auto direction = DerivativeDirection(vars[i], derivatives[i], d);
+                comps[d] = comps[d] + cf->Diff(vars[i].get(), direction);
             }
         }
 

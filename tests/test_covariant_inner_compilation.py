@@ -16,6 +16,7 @@ from ngsolve import (
     TaskManager,
     VOL,
     sin,
+    cos,
     x,
     y,
 )
@@ -63,6 +64,22 @@ def test_covderiv_graph_compilation_matches_default_and_preserves_metadata(mesh)
     assert compiled.covariant_indices == default.covariant_indices == "110"
     assert l2_error(explicit_default, default, mesh) < 1e-13
     assert l2_error(compiled, default, mesh) < 2e-9
+
+
+def test_covderiv_shared_graph_preserves_values_and_rejects_proxies(mesh):
+    manifold = dg.RiemannianManifold(Id(2))
+    coefficient = x * y
+    trial = H1(mesh, order=2).TrialFunction()
+    proxy_expression = trial
+    for _ in range(8):
+        coefficient = 0.1 * (sin(coefficient) + cos(coefficient))
+        proxy_expression = 0.1 * (sin(proxy_expression) + cos(proxy_expression))
+
+    result = manifold.CovDerivative(dg.ScalarField(coefficient), compile_inner="graph")
+    expected = CF((coefficient.Diff(x), coefficient.Diff(y)))
+    assert l2_error(result, expected, mesh) < 2e-9
+    with pytest.raises(Exception, match="trial/test"):
+        manifold.CovDerivative(dg.ScalarField(proxy_expression), compile_inner="graph")
 
 
 @pytest.mark.parametrize(

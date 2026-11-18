@@ -32,7 +32,7 @@ namespace ngfem
         bool ContainsProxy(const shared_ptr<CoefficientFunction> &cf)
         {
             bool contains_proxy = false;
-            cf->TraverseTree([&](CoefficientFunction &node)
+            cf->TraverseDAG([&](CoefficientFunction &node)
                              { contains_proxy = contains_proxy || dynamic_cast<ProxyFunction *>(&node); });
             return contains_proxy;
         }

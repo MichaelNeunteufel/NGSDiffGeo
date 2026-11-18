@@ -14,8 +14,9 @@ from ngsolve import (
     dx,
     x,
     y,
+    z,
 )
-from netgen.occ import unit_square
+from netgen.occ import unit_cube, unit_square
 
 import ngsdiffgeo as ngd
 
@@ -68,6 +69,42 @@ def test_gradcf_symbolic_gridfunction_times_proxy_product_rule():
     for i in range(2):
         ref = grad_g[i] * u + g * grad_u[i]
         _assert_zero_form(fes, (grad_expr[i] - ref) * v)
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("compiled", [False, True])
+def test_shared_chain_rule_gradient_matches_native_matrix(dimension, compiled):
+    geometry = unit_square if dimension == 2 else unit_cube
+    mesh = Mesh(geometry.GenerateMesh(maxh=0.5))
+    space = H1(mesh, order=3)
+    trial, test = space.TnT()
+    coefficient = 1 + x + y
+    gradient = ngd.GradCF(coefficient * trial + 2 * trial, dimension)
+    if compiled:
+        gradient = gradient.Compile()
+
+    native_gradient = Grad(trial)
+    coordinates = (x, y, z)[:dimension]
+    reference = sum(
+        (direction + 1)
+        * (
+            coefficient.Diff(coordinate) * trial
+            + (coefficient + 2) * native_gradient[direction]
+        )
+        for direction, coordinate in enumerate(coordinates)
+    )
+    actual = sum((direction + 1) * gradient[direction] for direction in range(dimension))
+    matrices = []
+    for integrand in (actual, reference):
+        form = BilinearForm(space)
+        integrator = SymbolicBFI(integrand * test, simd_evaluate=True)
+        form += integrator
+        form.Assemble()
+        assert integrator.simd_evaluate
+        matrices.append(form.mat.AsVector().CreateVector())
+        matrices[-1].data = form.mat.AsVector()
+    matrices[0].data -= matrices[1]
+    assert Norm(matrices[0]) < 2e-9
 
 
 def test_gradcf_symbolic_energy_variation():

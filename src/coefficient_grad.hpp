@@ -455,6 +455,11 @@ namespace ngfem
             return Array<std::shared_ptr<CoefficientFunction>>({c1});
         }
 
+        // The child is evaluated at stencil points, not at the containing
+        // rule (which may even be a boundary rule). A compiled coefficient
+        // function must therefore let this node evaluate its child itself.
+        bool UsesInputValues() const override { return false; }
+
         using BASE::NonZeroPattern;
 
         void NonZeroPattern(
