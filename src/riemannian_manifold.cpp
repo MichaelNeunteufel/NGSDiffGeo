@@ -61,6 +61,14 @@ namespace ngfem
                 throw Exception(std::string(name) + ": VorB must be VOL, BND, or BBND");
         }
 
+        shared_ptr<CoefficientFunction> ZeroWithScalarType(FlatArray<int> shape, bool is_complex)
+        {
+            // Scaling preserves complex metadata on NGSolve's real shaped zero.
+            auto zero = ZeroCF(shape);
+            return is_complex ? ScaleCoefficientCF(zero, MakeConstantCoefficientFunction(Complex(1.0)))
+                              : zero;
+        }
+
         void ValidateProjectionMode(int mode, int maximum, const char *name)
         {
             if (mode < 0 || mode > maximum)
@@ -914,6 +922,11 @@ namespace ngfem
                 ScaleCoefficientCF(result, make_shared<ConstantCoefficientFunction>(scale)), dim);
         };
 
+        // At the maximum rank even one point metric needs an extra label.
+        if (point_stratum && cov_ind1.size() == MAX_SIGNATURE_LABELS)
+            return apply_form_scaling(ScalarFieldCF(
+                ZeroWithScalarType(Array<int>{}, c1->IsComplex() || c2->IsComplex()), dim));
+
         if (forms)
         {
             auto k1 = dynamic_pointer_cast<KFormCoefficientFunction>(c1);
@@ -1500,6 +1513,12 @@ namespace ngfem
             throw Exception("Trace: index out of range");
 
         auto mout = m.Erased2(index1, index2);
+        if (dim == 2 && vb == BBND && m.Rank() == MAX_SIGNATURE_LABELS)
+        {
+            Array<int> shape(mout.Rank());
+            shape = dim;
+            return TensorFieldCF(ZeroWithScalarType(shape, tf->IsComplex()), mout);
+        }
 
         std::string sig = tf->GetSignature();
         std::string sigout = Erase2Labels(sig, index1, index2);

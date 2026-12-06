@@ -288,22 +288,43 @@ def test_point_tensor_pairing(left_mask, right_mask, make_unit_square_mesh):
     assert Integrate(product, mesh, definedon=points) == pytest.approx(0)
 
 
-def test_point_pairing_does_not_exhaust_tensor_index_labels(make_unit_square_mesh):
+@pytest.mark.parametrize("rank", [27, 52])
+@pytest.mark.parametrize("complex_input", [False, True], ids=["real", "complex"])
+def test_point_pairing_does_not_exhaust_tensor_index_labels(
+    rank, complex_input, make_unit_square_mesh
+):
     mesh = make_unit_square_mesh(maxh=0.7)
     points = mesh.BBoundaries(".*")
     manifold = dg.RiemannianManifold(Id(2))
-    # A matrix for every axis would require 54 labels. The shaped zero
-    # avoids allocating a dense array while exercising the rank contract.
-    rank = 27
+    # A matrix per axis would exceed the label limit even at rank 27.
     zero = ZeroCF((2,) * rank)
     left = dg.TensorField(zero, "1" * rank)
     right = dg.TensorField(zero, "0" * rank)
+    if complex_input:
+        right = 1j * right
 
     product = manifold.InnerProduct(left, right, vb=BBND)
 
     assert isinstance(product, dg.ScalarField)
     assert tuple(product.dims) == ()
+    assert product.is_complex == complex_input
     assert Integrate(product, mesh, definedon=points) == pytest.approx(0)
+
+
+@pytest.mark.parametrize("complex_input", [False, True], ids=["real", "complex"])
+def test_point_mixed_trace_preserves_shape_at_maximum_tensor_rank(complex_input):
+    manifold = dg.RiemannianManifold(Id(2))
+    rank = 52
+    variance = "1100" * (rank // 4)
+    tensor = dg.TensorField(ZeroCF((2,) * rank), variance)
+    if complex_input:
+        tensor = 1j * tensor
+
+    trace = manifold.Trace(tensor, vb=BBND, index1=0, index2=2)
+
+    assert tuple(trace.dims) == (2,) * (rank - 2)
+    assert trace.covariant_indices == "10" + variance[4:]
+    assert trace.is_complex == complex_input
 
 
 def test_point_measure_and_normalized_scalar_pairing(make_unit_square_mesh):
