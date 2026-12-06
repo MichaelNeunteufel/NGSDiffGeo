@@ -1413,12 +1413,7 @@ def _d_cov_formal(M, tf, slot="left", vb=ngsolve.VOL, *, compile_inner_graph=Fal
             reason="d_cov",
         )
 
-    return M.d_cov(
-        tf,
-        slot=slot,
-        vb=vb,
-        compile_inner="graph" if compile_inner_graph else False,
-    )
+    raise TypeError("d_cov expects a DoubleForm")
 
 
 def _delta_cov_formal(M, tf, slot="left", vb=ngsolve.VOL, *, compile_inner_graph=False):
@@ -1448,12 +1443,7 @@ def _delta_cov_formal(M, tf, slot="left", vb=ngsolve.VOL, *, compile_inner_graph
             reason="delta_cov",
         )
 
-    return M.delta_cov(
-        tf,
-        slot=slot,
-        vb=vb,
-        compile_inner="graph" if compile_inner_graph else False,
-    )
+    raise TypeError("delta_cov expects a DoubleForm")
 
 
 def _covdiv_formal(M, tf, slot="left", vb=ngsolve.VOL):
@@ -2214,7 +2204,7 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         the gradient and connection terms. The default keeps the original path.
         """
         compile_inner_graph = _parse_compile_inner(compile_inner)
-        if is_formal_zero(tf) or isinstance(tf, (DoubleForm, _CPP_DoubleForm)):
+        if isinstance(tf, (_CPP_DoubleForm, FormalZeroDoubleForm)):
             return _d_cov_formal(
                 self,
                 tf,
@@ -2222,6 +2212,8 @@ class RiemannianManifold(_CPP_RiemannianManifold):
                 vb=vb,
                 compile_inner_graph=compile_inner_graph,
             )
+        if is_formal_zero(tf):
+            raise TypeError("d_cov expects a DoubleForm or scalar coefficient")
         out = _CPP_RiemannianManifold.d_cov(self, tf, slot, vb, compile_inner_graph)
         return as_doubleform(out, p=out.degree_left, q=out.degree_right, dim=self.dim)
 
@@ -2231,7 +2223,7 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         ``compile_inner`` has the same opt-in graph mode as :meth:`d_cov`.
         """
         compile_inner_graph = _parse_compile_inner(compile_inner)
-        if is_formal_zero(tf) or isinstance(tf, (DoubleForm, _CPP_DoubleForm)):
+        if isinstance(tf, (_CPP_DoubleForm, FormalZeroDoubleForm)):
             return _delta_cov_formal(
                 self,
                 tf,
@@ -2239,6 +2231,8 @@ class RiemannianManifold(_CPP_RiemannianManifold):
                 vb=vb,
                 compile_inner_graph=compile_inner_graph,
             )
+        if is_formal_zero(tf):
+            raise TypeError("delta_cov expects a DoubleForm or scalar coefficient")
         out = _CPP_RiemannianManifold.delta_cov(self, tf, slot, vb, compile_inner_graph)
         return as_doubleform(out, p=out.degree_left, q=out.degree_right, dim=self.dim)
 

@@ -470,6 +470,28 @@ def test_delta_dispatches_concrete_scalar_to_formal_zero():
     assert out.dim_space == dim
 
 
+@pytest.mark.parametrize("operator", ["d_cov", "delta_cov"])
+def test_covariant_form_derivative_rejects_formal_zero_kform(operator):
+    manifold = dg.RiemannianManifold(Id(3))
+    form = dg.FormalZeroKForm(1, 3)
+
+    with pytest.raises(TypeError, match="expects a DoubleForm"):
+        getattr(manifold, operator)(form)
+
+
+@pytest.mark.parametrize("typed", [False, True], ids=["coefficient", "scalar-field"])
+def test_covariant_form_derivatives_preserve_concrete_scalar_input(typed):
+    manifold = dg.RiemannianManifold(Id(3))
+    scalar = dg.ScalarField(x, dim=3) if typed else x
+
+    differential = manifold.d_cov(scalar, slot="right")
+    codifferential = manifold.delta_cov(scalar)
+
+    assert (differential.degree_left, differential.degree_right) == (0, 1)
+    assert (codifferential.degree_left, codifferential.degree_right) == (0, 0)
+    assert codifferential.is_zero
+
+
 def test_d_cov_formal_preserves_degree_propagation():
     dim = 3
     rm = dg.RiemannianManifold(Id(dim))
