@@ -180,6 +180,11 @@ namespace ngfem
     /// Exterior derivative with derivative-first GradCF; nontrivial derivatives require dim <= 3.
     shared_ptr<KFormCoefficientFunction> ExteriorDerivative(shared_ptr<KFormCoefficientFunction> a);
 
+    /// Lie derivative of an ambient one-form along a vector field.
+    shared_ptr<OneFormCoefficientFunction> LieDerivative(
+        shared_ptr<OneFormCoefficientFunction> form,
+        shared_ptr<VectorFieldCoefficientFunction> vector);
+
     shared_ptr<KFormCoefficientFunction> ZeroKForm(int k, int dim);
     shared_ptr<DoubleFormCoefficientFunction> ZeroDoubleForm(int p, int q, int dim);
 

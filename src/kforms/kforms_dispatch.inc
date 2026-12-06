@@ -95,6 +95,24 @@ shared_ptr<KFormCoefficientFunction> ExteriorDerivative(shared_ptr<KFormCoeffici
     return kforms_internal::ExteriorDerivativeDenseKForm(a);
 }
 
+shared_ptr<OneFormCoefficientFunction> LieDerivative(
+    shared_ptr<OneFormCoefficientFunction> form,
+    shared_ptr<VectorFieldCoefficientFunction> vector)
+{
+    form = RequireNonNull(std::move(form), "LieDerivative");
+    vector = RequireNonNull(std::move(vector), "LieDerivative");
+    const int dim = form->DimensionOfSpace();
+    if (vector->Dimension() != dim)
+        throw Exception("LieDerivative: form and vector dimensions must match");
+    if (dim < 1 || dim > 3)
+        throw Exception("LieDerivative: only dimensions 1,2,3 supported");
+
+    // GradCF puts the spatial derivative in the first slot.
+    auto transport = SymbolicEinsumCF("j,ji->i", {vector, GradCF(form, dim)});
+    auto change = SymbolicEinsumCF("j,ij->i", {form, GradCF(vector, dim)});
+    return OneFormCF(SymbolicSumCF(std::move(transport), std::move(change)));
+}
+
 shared_ptr<KFormCoefficientFunction> HodgeStar(shared_ptr<KFormCoefficientFunction> a, const RiemannianManifold &M, VorB vb)
 {
     const int n = CheckedHodgeDimension(a, M, vb, "HodgeStar");

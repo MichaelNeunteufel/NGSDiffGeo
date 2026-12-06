@@ -220,6 +220,9 @@ void ExportKForms(py::module m)
 
     m.def("d", [](shared_ptr<KFormCoefficientFunction> a)
           { return ExteriorDerivative(a); }, py::arg("a"));
+    m.def("LieDerivative", &LieDerivative,
+          "Lie derivative of a OneForm along a VectorField in ambient dimension 1, 2, or 3.",
+          py::arg("form").none(false), py::arg("vector").none(false));
     m.def("star", [](shared_ptr<KFormCoefficientFunction> a, shared_ptr<RiemannianManifold> M, VorB vb)
           { return RequireBindingNonNull(M, "Star")->Star(a, vb); }, py::arg("a"), py::arg("M"), py::arg("vb") = VOL);
     m.def("inv_star", [](shared_ptr<KFormCoefficientFunction> a, shared_ptr<RiemannianManifold> M, VorB vb)

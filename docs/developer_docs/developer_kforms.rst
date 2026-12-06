@@ -86,6 +86,16 @@ for a single component is accepted. The degree satisfies
 ``0 <= k <= dim`` and the ambient dimension satisfies ``1 <= dim <= 4``.
 The result exposes the usual full tensor shape through ``.coef``.
 
+``LieDerivative(form, vector)`` returns the Lie derivative of a ``OneForm``
+along a ``VectorField`` with the same ambient dimension in one through three
+dimensions. It uses ambient derivatives and returns a ``OneForm``. With the
+derivative in the first ``GradCF`` slot, its coordinate expression is
+
+.. math::
+
+   (\mathcal{L}_v \alpha)_i = v^j \partial_j \alpha_i
+       + \alpha_j \partial_i v^j.
+
 Keep the following limits distinct:
 
 * ambient dimensions for form algebra: one through four
