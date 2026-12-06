@@ -183,22 +183,8 @@ namespace kforms_internal
                            left->Degree(), left->DimensionOfSpace());
         }
 
-        const bool left_zero = IsConstantZero(left_view->independent);
-        const bool right_zero = IsConstantZero(right_view->independent);
-        shared_ptr<CoefficientFunction> independent;
-        if (left_zero && right_zero)
-            independent = ZeroCF(left_view->independent->Dimensions());
-        else if (left_zero)
-            independent = subtract ? -right_view->independent
-                                   : right_view->independent;
-        else if (right_zero)
-            independent = left_view->independent;
-        else
-            independent = subtract
-                              ? left_view->independent -
-                                    right_view->independent
-                              : left_view->independent +
-                                    right_view->independent;
+        auto independent = AddIndependentFormValues(
+            left_view->independent, right_view->independent, subtract);
         auto operation = subtract ? CompactKFormOperation::Difference
                                   : CompactKFormOperation::Sum;
         auto facade = make_shared<CompactKFormOperationCoefficientFunction>(
@@ -221,12 +207,7 @@ namespace kforms_internal
         if (!view)
             return KFormCF(ScaleCoefficientCF(form, scalar),
                            form->Degree(), form->DimensionOfSpace());
-        auto native_scalar = NativeCoefficientValue(scalar);
-        auto independent =
-            IsConstantZero(view->independent) ||
-                    IsProvablyZeroNativeValue(native_scalar)
-                ? ZeroCF(view->independent->Dimensions())
-                : ScaleCoefficientCF(view->independent, native_scalar);
+        auto independent = ScaleIndependentFormValue(view->independent, scalar);
         auto facade = make_shared<CompactKFormOperationCoefficientFunction>(
             int(CompactKFormOperation::Scale),
             Array<shared_ptr<CoefficientFunction>>{form, scalar},

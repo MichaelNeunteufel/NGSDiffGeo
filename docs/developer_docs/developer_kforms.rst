@@ -29,7 +29,8 @@ The fragments are grouped by ownership:
   dense/reference nodes and boundary or codimension Hodge helpers.
 * ``kforms_metric.inc`` and ``kforms_trace_hodge.inc`` own induced metrics,
   inner products, trace, and compact Hodge evaluation.
-* ``kforms_compact_algebra.inc`` owns compact wedge tables and evaluator nodes.
+* ``kforms_compact_algebra.inc`` owns shared arithmetic on independent components,
+  compact wedge tables, and evaluator nodes.
   ``kforms_algebra_operations.inc`` owns the representation-specific algebra
   factories, arithmetic, and slot operations.
 * ``kforms_compact_exterior.inc`` owns the compact exterior-derivative table and

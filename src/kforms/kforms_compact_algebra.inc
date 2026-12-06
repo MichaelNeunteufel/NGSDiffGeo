@@ -1,8 +1,36 @@
 // Implementation fragment included only by ../kforms.cpp.
-// Compact wedge lookup tables and evaluation nodes.
+// Compact independent arithmetic and wedge evaluation.
 
 namespace kforms_internal
 {
+    // These helpers simplify the numerical component expressions. Callers
+    // retain the original form and scalar operands in the semantic nodes.
+    static shared_ptr<CoefficientFunction> AddIndependentFormValues(
+        const shared_ptr<CoefficientFunction> &left,
+        const shared_ptr<CoefficientFunction> &right,
+        bool subtract)
+    {
+        const bool left_zero = IsConstantZero(left);
+        const bool right_zero = IsConstantZero(right);
+        if (left_zero && right_zero)
+            return ZeroCF(left->Dimensions());
+        if (left_zero)
+            return subtract ? -right : right;
+        if (right_zero)
+            return left;
+        return subtract ? left - right : left + right;
+    }
+
+    static shared_ptr<CoefficientFunction> ScaleIndependentFormValue(
+        const shared_ptr<CoefficientFunction> &value,
+        const shared_ptr<CoefficientFunction> &scalar)
+    {
+        auto native_scalar = NativeCoefficientValue(scalar);
+        if (IsConstantZero(value) || IsProvablyZeroNativeValue(native_scalar))
+            return ZeroCF(value->Dimensions());
+        return ScaleCoefficientCF(value, native_scalar);
+    }
+
     shared_ptr<DoubleFormCoefficientFunction> AddDoubleForms(
         shared_ptr<DoubleFormCoefficientFunction> left,
         shared_ptr<DoubleFormCoefficientFunction> right,
@@ -27,22 +55,8 @@ namespace kforms_internal
                 left->RightDegree(), left->DimensionOfSpace());
         }
 
-        const bool left_zero = IsConstantZero(left_view->independent);
-        const bool right_zero = IsConstantZero(right_view->independent);
-        shared_ptr<CoefficientFunction> independent;
-        if (left_zero && right_zero)
-            independent = ZeroCF(left_view->independent->Dimensions());
-        else if (left_zero)
-            independent = subtract ? -right_view->independent
-                                   : right_view->independent;
-        else if (right_zero)
-            independent = left_view->independent;
-        else
-            independent = subtract
-                              ? left_view->independent -
-                                    right_view->independent
-                              : left_view->independent +
-                                    right_view->independent;
+        auto independent = AddIndependentFormValues(
+            left_view->independent, right_view->independent, subtract);
         const auto operation =
             subtract ? CompactDoubleFormOperation::Difference
                      : CompactDoubleFormOperation::Sum;
@@ -70,12 +84,7 @@ namespace kforms_internal
             return DoubleFormCF(
                 ScaleCoefficientCF(form, scalar), form->LeftDegree(),
                 form->RightDegree(), form->DimensionOfSpace());
-        auto native_scalar = NativeCoefficientValue(scalar);
-        auto independent =
-            IsConstantZero(view->independent) ||
-                    IsProvablyZeroNativeValue(native_scalar)
-                ? ZeroCF(view->independent->Dimensions())
-                : ScaleCoefficientCF(view->independent, native_scalar);
+        auto independent = ScaleIndependentFormValue(view->independent, scalar);
         auto facade =
             make_shared<CompactDoubleFormOperationCoefficientFunction>(
                 int(CompactDoubleFormOperation::Scale),
