@@ -7,7 +7,7 @@ NGSDiffGeo is distributed as a standard Python package and can be installed eith
 * from source (advanced / developer setup).
 
 NGSDiffGeo requires `NGSolve <https://ngsolve.org/>`_
-6.2.2608.post166.dev0 or newer. For NGSolve 6.2.2607 or the stable
+6.2.2608.post412.dev0 or newer. For NGSolve 6.2.2607 or the stable
 6.2.2608 release, use NGSDiffGeo v0.3.1.
 
 ``pip`` installs the package's Python dependencies automatically. For
@@ -29,9 +29,12 @@ We recommend installing NGSDiffGeo into a dedicated virtual environment:
    python -m pip install --upgrade pip
    python -m pip install ngsdiffgeo
 
-If no compatible NGSolve wheel is available for your platform, install a
-compatible NGSolve build first, following the guide linked above. Then build
-NGSDiffGeo from source against that installation as described below.
+If your platform has no compatible NGSolve wheel, build NGSolve first.
+The source CI uses `NGSolve commit 94201db54
+<https://github.com/NGSolve/ngsolve/commit/94201db545c9d7c4740bd54044c84df2dc3d8992>`_
+with its pinned Netgen submodule. Follow the NGSolve installation guide
+for that checkout, then build NGSDiffGeo in the same environment as
+described below.
 
 
 Build from source (advanced)
