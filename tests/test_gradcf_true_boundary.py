@@ -204,11 +204,22 @@ def test_complex_ambient_gradient_on_true_boundary(dim):
     assert abs(ng.Integrate(error * ng.ds, mesh)) < 2e-16
 
 
-def test_full_gradient_requires_a_volume_extension_on_surface_only_mesh():
+@pytest.mark.parametrize(
+    "compile_mode",
+    ["direct", "graph", pytest.param("native", marks=pytest.mark.native_jit)],
+)
+def test_full_gradient_requires_a_volume_extension_on_surface_only_mesh(compile_mode):
     mesh = MakeStructuredSurfaceMesh(quads=False, nx=1, ny=1)
     gradient = dg.GradCF(ng.x + ng.z, 3)
+    if compile_mode != "direct":
+        gradient = gradient.Compile(
+            realcompile=compile_mode == "native", maxderiv=0, wait=True
+        )
+
+    squared_norm = ng.InnerProduct(gradient, gradient)
     with pytest.raises(Exception, match="requires an adjacent volume mesh element"):
-        ng.Integrate(ng.InnerProduct(gradient, gradient) * ng.ds, mesh)
+        ng.Integrate(squared_norm * ng.ds, mesh)
+    assert ng.Integrate(squared_norm * ng.ds, _mesh(3)) == pytest.approx(12)
 
     tangential = dg.GradCF(ng.x + ng.z, 3, surface=True)
     assert ng.Integrate(ng.InnerProduct(tangential, tangential) * ng.ds, mesh) == pytest.approx(1)

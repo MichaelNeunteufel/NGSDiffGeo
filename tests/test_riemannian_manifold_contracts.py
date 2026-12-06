@@ -88,7 +88,7 @@ def test_covariant_derivative_preserves_zero_wrapper_transformations(
         else expression.Replace({vector: replacement})
     )
 
-    assert_l2_close(actual, manifold.CovDerivative(replacement), mesh, tol=2e-6)
+    assert_l2_close(actual, manifold.CovDerivative(replacement), mesh, tol=1e-10)
 
 
 @pytest.mark.parametrize("action", ["diff", "replace"])

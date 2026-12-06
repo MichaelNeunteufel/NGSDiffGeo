@@ -41,9 +41,7 @@ namespace ngfem
         RequireNonNull(input, "SymbolicEinsumCF");
         // Remove metadata wrappers, but retain nested semantic nodes here.
         // NGSolve evaluates their nonzero patterns along the shared DAG.
-        while (auto tensor = dynamic_pointer_cast<TensorFieldCoefficientFunction>(input))
-          input = tensor->GetFullCoefficient();
-        values.Append(input);
+        values.Append(StripTensorMetadata(std::move(input)));
       }
       return EinsumCF(signature, values);
     }

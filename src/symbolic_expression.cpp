@@ -33,9 +33,10 @@ namespace ngfem
 
   SymbolicExpressionCoefficientFunction::SymbolicExpressionCoefficientFunction(
       const Array<shared_ptr<CoefficientFunction>> &aoperands,
-      shared_ptr<CoefficientFunction> aevaluator, bool as_input)
+      shared_ptr<CoefficientFunction> aevaluator,
+      shared_ptr<CoefficientFunction> aevaluation_child)
       : BASE(1), operands(aoperands), evaluator(std::move(aevaluator)),
-        evaluator_as_input(as_input)
+        evaluation_child(std::move(aevaluation_child))
   {
     for (auto operand : operands)
       if (!operand)
@@ -74,8 +75,8 @@ namespace ngfem
 
   Array<shared_ptr<CoefficientFunction>> SymbolicExpressionCoefficientFunction::InputCoefficientFunctions() const
   {
-    return evaluator_as_input ? Array<shared_ptr<CoefficientFunction>>{evaluator}
-                              : evaluator->InputCoefficientFunctions();
+    return evaluation_child ? Array<shared_ptr<CoefficientFunction>>{evaluation_child}
+                            : evaluator->InputCoefficientFunctions();
   }
 
   double SymbolicExpressionCoefficientFunction::Evaluate(const BaseMappedIntegrationPoint &ip) const
@@ -85,7 +86,7 @@ namespace ngfem
 
   void SymbolicExpressionCoefficientFunction::GenerateCode(Code &code, FlatArray<int> inputs, int index) const
   {
-    if (!evaluator_as_input)
+    if (!evaluation_child)
     {
       evaluator->GenerateCode(code, inputs, index);
       return;
@@ -99,7 +100,7 @@ namespace ngfem
                                                              FlatArray<FlatVector<AutoDiffDiff<1, NonZero>>> inputs,
                                                              FlatVector<AutoDiffDiff<1, NonZero>> values) const
   {
-    if (evaluator_as_input)
+    if (evaluation_child)
       values = inputs[0];
     else
       evaluator->NonZeroPattern(ud, inputs, values);
@@ -125,9 +126,29 @@ namespace ngfem
     return result;
   }
 
+  bool SymbolicExpressionCoefficientFunction::IsEvaluatorDerivedProxy(
+      const CoefficientFunction *var) const
+  {
+    auto proxy = dynamic_cast<const ProxyFunction *>(var);
+    if (!proxy || !proxy->Primary())
+      return false;
+    bool found = false;
+    evaluator->TraverseDAG([&](const CoefficientFunction &node)
+                           { found |= &node == var; });
+    return found;
+  }
+
   bool IsConstantZero(const shared_ptr<CoefficientFunction> &cf)
   {
     return cf->IsZeroCF() && cf->InputCoefficientFunctions().Size() == 0 && !dynamic_pointer_cast<SymbolicExpressionCoefficientFunction>(cf);
+  }
+
+  shared_ptr<CoefficientFunction> StripTensorMetadata(
+      shared_ptr<CoefficientFunction> cf)
+  {
+    while (auto tensor = dynamic_pointer_cast<TensorFieldCoefficientFunction>(cf))
+      cf = tensor->GetFullCoefficient();
+    return cf;
   }
 
   shared_ptr<CoefficientFunction> NativeCoefficientValue(
@@ -135,8 +156,7 @@ namespace ngfem
   {
     if (!cf)
       throw Exception("NativeCoefficientValue: input is null");
-    while (auto tensor = dynamic_pointer_cast<TensorFieldCoefficientFunction>(cf))
-      cf = tensor->GetFullCoefficient();
+    cf = StripTensorMetadata(std::move(cf));
 
     // Unwrap one semantic layer only. Recursively flattening a shared chain
     // here would revisit every descendant whenever a parent is rebuilt and
@@ -144,9 +164,7 @@ namespace ngfem
     if (auto symbolic = dynamic_pointer_cast<SymbolicExpressionCoefficientFunction>(cf))
       cf = symbolic->NativeEvaluator();
 
-    while (auto tensor = dynamic_pointer_cast<TensorFieldCoefficientFunction>(cf))
-      cf = tensor->GetFullCoefficient();
-    return cf;
+    return StripTensorMetadata(std::move(cf));
   }
 
   void TraverseSemanticDAG(
@@ -219,7 +237,7 @@ namespace ngfem
       return it->second;
     if (this == var)
       return IdentityCF(Dimensions());
-    if (evaluator_as_input && var == evaluator.get())
+    if (evaluation_child && var == evaluator.get())
       return cache[self] = IdentityCF(Dimensions());
     // Native assembly takes partial derivatives with respect to independent
     // evaluator proxies, including gradient and Hessian leaves.

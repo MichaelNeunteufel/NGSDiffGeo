@@ -51,7 +51,7 @@ def test_zero_hessian_retains_input(nested, action, make_unit_square_mesh):
     result = dg.GradCF(dg.GradCF(f, 2), 2) if nested else dg.HesseCF(f, 2)
     h = x*x+y*y
     actual = result.Diff(f, h) if action == "diff" else result.Replace({f: h})
-    assert_l2_close(actual, 2*Id(2), mesh, tol=2e-6)
+    assert_l2_close(actual, 2*Id(2), mesh, tol=1e-10)
 
 
 @pytest.mark.parametrize("exterior", [False, True])
@@ -168,7 +168,7 @@ def test_proxy_derivative_replacement_can_be_archived(hessian, make_unit_square_
     # the semantic input must remove every proxy, including the old evaluator.
     expression = expression.Replace({f: direction})
     restored = pickle.loads(pickle.dumps(expression))
-    assert_l2_close(restored, expected, mesh, tol=2e-6)
+    assert_l2_close(restored, expected, mesh, tol=1e-10)
 
 
 @pytest.mark.parametrize("hessian", [False, True])
@@ -179,7 +179,7 @@ def test_proxy_derivative_in_analytic_direction(hessian, make_unit_square_mesh):
     expression = dg.HesseCF(f, 2) if hessian else dg.GradCF(f, 2)
     direction = x*x+y*y
     expected = 2*Id(2) if hessian else CF((2*x, 2*y))
-    assert_l2_close(expression.Diff(u, direction), expected, mesh, tol=2e-6)
+    assert_l2_close(expression.Diff(u, direction), expected, mesh, tol=1e-10)
 
 
 @pytest.mark.parametrize("hessian", [False, True])

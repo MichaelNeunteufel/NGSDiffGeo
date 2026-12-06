@@ -1,4 +1,4 @@
-Numerical-gradient developer guide
+Spatial derivative developer guide
 ==================================
 
 This page documents the implementation of ``GradCF`` and ``HesseCF``.
@@ -12,12 +12,12 @@ first. If ``cf.dims == (d0, ..., dk)``, the result dimensions are
 ``(dim, d0, ..., dk)``. Tensor-field code relies on this ordering when it adds
 the derivative slot to a tensor signature.
 
-The factory selects one of three paths:
+The factory selects a derivative path from the input graph:
 
 * a childless native zero produces a correctly shaped NGSolve ``ZeroCF``. Zero-valued wrappers and intermediate expressions retain their dependencies,
 * an expression containing trial or test proxies uses NGSolve's symbolic gradient operators, with a chain-rule fallback for composite expressions,
-* every pure coefficient graph is wrapped in
-  ``GradCoefficientFunction<dim>``.
+* a verified real Cartesian coefficient graph uses exact coordinate partials for full ambient derivatives,
+* other evaluable coefficient graphs use ``GradCoefficientFunction<dim>``.
 
 Expressions containing both trial and test functions in one ``GradCF`` call
 are rejected. Surface gradients of proxy expressions use NGSolve's
@@ -30,13 +30,35 @@ that wrapper commutes with the spatial derivative. Native ``ProxyFunction``
 objects are not registered for archives in the supported NGSolve build, so
 proxy-bearing expressions cannot be pickled. Replacing the semantic operand
 with a pure coefficient rebuilds the derivative without the old proxy evaluator.
-The resulting numerical derivative can be archived.
+The rebuilt coefficient derivative can be archived.
 
-Proxy discovery visits each node in the evaluation DAG once. Spatial chain-rule
+Proxy discovery visits each node in the semantic DAG once. Spatial chain-rule
 collection also visits shared nodes once and treats retained differential
 expressions as complete operands rather than descending into their evaluators.
 Construction-cost regressions use deterministic visit counts, not timing limits.
 
+
+Exact coordinate derivatives
+----------------------------
+
+The exact path covers verified combinations of real coordinate variables,
+constants, parameters, arithmetic, and tensor packing and component selection.
+The dispatcher identifies supported types through NGSolve factory objects and
+checks every input node. A successful call to native ``Diff`` alone is
+insufficient because an unsupported spatial dependency can return a zero.
+GridFunctions, complex coefficients, unknown nodes and tangential derivatives
+retain their existing evaluation paths.
+
+The exact evaluator keeps derivatives in physical coordinate order. It checks
+the mapped-rule dimensions and requires an adjacent volume element for a full
+gradient on a true boundary, including in compiled evaluation. Complex maps
+use the numerical stencil. The symbolic result retains the original operand so
+directional ``Diff`` and ``Replace`` rebuild the appropriate derivative
+path. Nested derivatives of a proxy-free expression can differentiate
+its evaluator again. For large expression trees the dispatcher uses one
+Jacobian cache per coordinate direction when the native graph supports it.
+This preserves shared subexpressions during differentiation. Large graphs
+with ambiguous coordinate identities or unsupported Jacobians use the stencil.
 
 Numerical evaluator
 -------------------
@@ -71,9 +93,9 @@ Surface evaluation supports both NGSolve boundary layouts:
 The result still has ``dim`` ambient components. ``surface=True`` changes the
 derivative map, not the result shape.
 
-For ``surface=False``, true boundary rules instead evaluate the full ambient
-gradient through the adjacent volume element. The evaluator delegates this
-mapping to NGSolve's ``BoundaryFromVolumeCF`` adapter, preserving facet
+For ``surface=False``, true boundary rules require an adjacent volume element.
+The numerical evaluator delegates the mapping to NGSolve's
+``BoundaryFromVolumeCF`` adapter, preserving facet
 orientation and curved geometry. Its child evaluation context is volume with
 an element-boundary rule. This retains normal derivatives, including those
 needed by the second fundamental form and mean curvature. A surface-only
@@ -138,8 +160,9 @@ Hessian dispatch
 ----------------
 
 ``HesseCF`` prepends two physical derivative axes. Pure coefficient graphs may
-have arbitrary component dimensions and are differentiated by applying
-``GradCF`` twice. Direct ``VectorH1`` and ``H1(dim=...)`` proxies are also
+have arbitrary component dimensions. It builds exact second partials for
+verified ambient coordinate graphs and applies ``GradCF`` twice for the
+other evaluable coefficients. Direct ``VectorH1`` and ``H1(dim=...)`` proxies are also
 supported. ``VectorH1`` Hessians are reshaped and transposed from NGSolve's
 component-first operator layout. ``H1(dim=...)`` proxies use an explicit block
 Hessian operator because their native additional evaluator is scalar.

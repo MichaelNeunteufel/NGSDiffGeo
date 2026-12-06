@@ -14,11 +14,13 @@ from ngsolve import (
     InnerProduct,
     Integrate,
     Id,
+    IfPos,
     LinearForm,
     Mesh,
     Norm,
     NumberSpace,
     OuterProduct,
+    Parameter,
     SymbolicBFI,
     SymbolicLFI,
     TaskManager,
@@ -113,45 +115,128 @@ def test_hessecf_rejects_invalid_boundary_dimension_before_zero_special_case():
             dg.HesseCF(coefficient, 1, boundary=True)
 
 
-def test_numerical_gradient_preserves_nonambient_component_axes():
+@pytest.mark.parametrize(
+    "compile_input, evaluator, grad_tol, hesse_tol",
+    [
+        pytest.param(False, "ExactSpatialDerivativeCF", 5e-14, 5e-14, id="exact"),
+        pytest.param(True, "GradCoefficientFunction", 3e-11, 2e-7, id="stencil"),
+    ],
+)
+def test_coordinate_derivatives_preserve_value_axes(
+    compile_input, evaluator, grad_tol, hesse_tol
+):
     mesh = Mesh(unit_square.GenerateMesh(maxh=0.4))
-    coefficient = CF((x**2, x * y, y**2), dims=(3,))
-    expected = CF(
-        (2 * x, y, 0, 0, x, 2 * y),
-        dims=(2, 3),
+    coefficient = CF((x * x, x * y, y * y))
+    if compile_input:
+        coefficient = coefficient.Compile(realcompile=False)
+    exact_gradient = CF((2 * x, y, 0, 0, x, 2 * y), dims=(2, 3))
+    exact_hessian = CF(
+        (2, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 2), dims=(2, 2, 3)
     )
 
     gradient = dg.GradCF(coefficient, 2)
+    for result, expected, tol in (
+        (gradient, exact_gradient, grad_tol),
+        (dg.HesseCF(coefficient, 2), exact_hessian, hesse_tol),
+        (dg.GradCF(gradient, 2), exact_hessian, hesse_tol),
+    ):
+        assert tuple(result.dims) == tuple(expected.dims)
+        assert any(evaluator in name for name in dg.CFStats(result)["types"])
+        assert _l2_error(result, expected, mesh) < tol
 
-    assert tuple(gradient.dims) == (2, 3)
-    assert _l2_error(gradient, expected, mesh) < 3e-11
 
-
-def test_numerical_hessian_preserves_nonambient_component_axes():
+def test_four_nested_coordinate_gradients():
     mesh = Mesh(unit_square.GenerateMesh(maxh=0.4))
-    coefficient = CF((x**2, x * y, y**2), dims=(3,))
-    expected = CF(
-        (
-            2,
-            0,
-            0,
-            0,
-            1,
-            0,
-            0,
-            1,
-            0,
-            0,
-            0,
-            2,
-        ),
-        dims=(2, 2, 3),
+    result = x**4
+    for _ in range(4):
+        result = dg.GradCF(result, 2)
+
+    assert tuple(result.dims) == (2, 2, 2, 2)
+    assert result(mesh(0.2, 0.3)) == pytest.approx((24,) + (0,) * 15)
+
+
+def test_surface_gradient_of_nested_coordinate_hessian():
+    mesh = Mesh(unit_square.GenerateMesh(maxh=0.4))
+    coefficient = x**3
+    nested = dg.GradCF(dg.GradCF(coefficient, 2), 2)
+    for hessian in (nested, dg.HesseCF(coefficient, 2)):
+        gradient = dg.GradCF(hessian, 2, surface=True)
+        assert Integrate(InnerProduct(gradient, gradient), mesh, BND) == pytest.approx(72)
+
+
+@pytest.mark.parametrize("surface", [False, True], ids=["ambient", "tangential"])
+@pytest.mark.parametrize("vector", [False, True], ids=["scalar-field", "one-form"])
+def test_third_gradient_retains_form_operand(vector, surface):
+    mesh = Mesh(unit_square.GenerateMesh(maxh=0.4))
+    if vector:
+        value = CF((x**4, y**4))
+        form = dg.OneForm((x**4, y**4))
+    else:
+        value = x**4
+        form = dg.ScalarField(value, dim=2)
+    hessian = dg.GradCF(dg.GradCF(form, 2), 2)
+    third = dg.GradCF(hessian, 2, surface=surface)
+    vb = BND if surface else None
+
+    # Each nonzero component is 24*x or 24*y. Its squared integral
+    # is 192 on the square and 384 on the two tangential boundary edges.
+    expected = (384 if surface else 192) * value.dim
+    norm_squared = InnerProduct(third, third)
+    integral = Integrate(norm_squared, mesh, vb) if surface else Integrate(norm_squared, mesh)
+    assert integral == pytest.approx(expected)
+    direction = -2 * value
+    for changed in (third.Diff(form, direction), third.Replace({form: direction})):
+        assert _l2_error(changed, -2 * third, mesh, vb=vb) < 2e-8
+
+
+def test_coordinate_derivatives_reuse_shared_products():
+    mesh = Mesh(unit_square.GenerateMesh(maxh=0.4))
+    point = mesh(0.002, 0.003)
+    coefficient = x + y
+    value, first, second = 0.005, 1.0, 0.0
+    for _ in range(10):
+        coefficient = coefficient * (coefficient + 1)
+        second = (2 * value + 1) * second + 2 * first**2
+        first *= 2 * value + 1
+        value *= value + 1
+
+    for result, expected in (
+        (dg.GradCF(coefficient, 2), (first,) * 2),
+        (dg.HesseCF(coefficient, 2), (second,) * 4),
+    ):
+        stats = dg.CFStats(result)
+        assert any("ExactSpatialDerivativeCF" in name for name in stats["types"])
+        assert stats["unique_nodes"] < 1000
+        assert result.Compile()(point) == pytest.approx(expected, rel=1e-12)
+
+
+def test_exact_coordinate_gradient_retains_symbolic_operand():
+    mesh = Mesh(unit_square.GenerateMesh(maxh=0.4))
+    amplitude = Parameter(2)
+    coefficient = amplitude * (x * y + y * y)
+    exact_gradient = CF((y, x + 2 * y))
+    exact_replaced = CF((2 * x * y + y * y, x * x + 2 * x * y))
+    gradient = dg.GradCF(coefficient, 2)
+
+    restored = pickle.loads(pickle.dumps(gradient))
+    assert _l2_error(restored, 2 * exact_gradient, mesh) < 5e-14
+    assert _l2_error(gradient.Diff(amplitude, x), exact_replaced, mesh) < 5e-14
+    assert _l2_error(gradient.Replace({amplitude: x}), exact_replaced, mesh) < 5e-14
+
+    amplitude.Set(4)
+    assert _l2_error(gradient, 4 * exact_gradient, mesh) < 5e-14
+
+
+def test_coordinate_gradient_falls_back_for_unsupported_inner_node():
+    mesh = Mesh(unit_square.GenerateMesh(maxh=0.4))
+    coefficient = x + IfPos(y - 0.5, x * x, x * y)
+    gradient = dg.GradCF(coefficient, 2)
+
+    assert any(
+        "GradCoefficientFunction" in name for name in dg.CFStats(gradient)["types"]
     )
-
-    hessian = dg.HesseCF(coefficient, 2)
-
-    assert tuple(hessian.dims) == (2, 2, 3)
-    assert _l2_error(hessian, expected, mesh) < 2e-7
+    assert gradient(mesh(0.2, 0.3)) == pytest.approx((1.3, 0.2), abs=2e-10)
+    assert gradient(mesh(0.2, 0.7)) == pytest.approx((1.4, 0.0), abs=2e-10)
 
 
 @pytest.mark.parametrize("space_kind", ["h1-dim", "vector-h1"])
@@ -708,7 +793,7 @@ def test_boundary_hessian_preserves_derivative_and_value_axes(
     zero = CF((0,) * expected.dim, dims=tuple(expected.dims))
     for layout in ({"vb": BND}, {"element_boundary": True}):
         expected_norm = _l2_error(expected, zero, mesh, **layout)
-        assert _l2_error(hessian, expected, mesh, **layout) < 1e-6 * expected_norm
+        assert _l2_error(hessian, expected, mesh, **layout) < 2e-7 * expected_norm
 
 
 def test_boundary_tensor_hessian_retains_symbolic_operand():

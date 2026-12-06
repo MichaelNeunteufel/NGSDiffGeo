@@ -8,7 +8,7 @@
 
 /**
  * @file coefficient_grad.hpp
- * @brief Numerical gradients for general coefficient functions and proxies.
+ * @brief Spatial derivatives for coefficient functions and proxies.
  */
 
 namespace ngfem
@@ -18,8 +18,8 @@ namespace ngfem
      *
      * The result dimensions are ``(dim, *cf->Dimensions())``: the derivative
      * direction is always the first component axis. Proxy expressions use
-     * NGSolve's symbolic operator path. Pure coefficient graphs use
-     * GradCoefficientFunction.
+     * NGSolve's symbolic operator path. Verified real coordinate graphs
+     * use exact partials. Other coefficients use a numerical stencil.
      */
     std::shared_ptr<CoefficientFunction> GradCF(
         const std::shared_ptr<CoefficientFunction> &cf,
@@ -38,6 +38,13 @@ namespace ngfem
         size_t dim,
         bool boundary = false);
 
+    namespace coefficient_grad_internal
+    {
+        // Return a guarded exact coordinate derivative of order 1 or 2,
+        // or nullptr when the coefficient graph cannot be differentiated exactly.
+        std::shared_ptr<CoefficientFunction> TryExactCoordinateDerivative(
+            const std::shared_ptr<CoefficientFunction> &cf, int dim, int order);
+    }
 }
 
 void ExportGradCF(py::module m);

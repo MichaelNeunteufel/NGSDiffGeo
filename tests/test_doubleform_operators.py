@@ -360,7 +360,7 @@ def test_mixed_hessians_against_flat_component_derivatives(geometry):
             expected = _mixed_adjoint_components(
                 values, hessian, np.linalg.inv(metric), p, q
             )
-            assert_l2_close(adjoint, coefficient_from_array(expected), mesh, tol=2e-6)
+            assert_l2_close(adjoint, coefficient_from_array(expected), mesh, tol=1e-7)
         else:
             assert dg.is_formal_zero(adjoint)
 
@@ -385,11 +385,11 @@ def test_mixed_hessians_against_analytic_conformal_metric(geometry):
         ),
         dims=(dim, dim),
     )
-    assert_l2_close(manifold.MixedCovHessian(scalar), expected, mesh, tol=2e-6)
+    assert_l2_close(manifold.MixedCovHessian(scalar), expected, mesh, tol=5e-7)
     # H*(f g) = div(grad f), whose conformal-coordinate formula is explicit.
     tensor = dg.DoubleForm(polynomial * manifold.G, p=1, q=1, dim=dim)
     laplacian = (2 * dim + (dim - 2) * 2 * x / (1 + x)) / (1 + x) ** 2
-    assert_l2_close(manifold.MixedCovHessianAdjoint(tensor), laplacian, mesh, tol=2e-6)
+    assert_l2_close(manifold.MixedCovHessianAdjoint(tensor), laplacian, mesh, tol=5e-7)
 
 
 def test_mixed_hessian_formal_adjoint_with_vanishing_boundary_data(

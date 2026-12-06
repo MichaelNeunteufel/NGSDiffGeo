@@ -198,10 +198,10 @@ def test_hessecf_pure_coefficient_function_matches_polynomial_hessian():
 
     assert hesse.dim == 4
     assert tuple(hesse.dims) == (2, 2)
-    assert values[0] == pytest.approx(6 * 0.2 * 0.3**2, abs=1e-6)
-    assert values[1] == pytest.approx(6 * 0.2**2 * 0.3 - 1, abs=1e-6)
-    assert values[2] == pytest.approx(6 * 0.2**2 * 0.3 - 1, abs=1e-6)
-    assert values[3] == pytest.approx(2 * 0.2**3, abs=1e-6)
+    assert values[0] == pytest.approx(6 * 0.2 * 0.3**2, abs=1e-11)
+    assert values[1] == pytest.approx(6 * 0.2**2 * 0.3 - 1, abs=1e-11)
+    assert values[2] == pytest.approx(6 * 0.2**2 * 0.3 - 1, abs=1e-11)
+    assert values[3] == pytest.approx(2 * 0.2**3, abs=1e-11)
 
 
 def test_hessecf_pure_gridfunction_smoke():

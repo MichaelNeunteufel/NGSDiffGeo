@@ -25,7 +25,9 @@ namespace ngfem
                 "GradCF: a full boundary gradient requires an adjacent "
                 "volume mesh element");
         ArrayMem<int, 2> elements;
-        mesh->GetFacetElements(mesh->GetElFacets(trafo.GetElementId())[0], elements);
+        auto facets = mesh->GetElFacets(trafo.GetElementId());
+        if (facets.Size())
+            mesh->GetFacetElements(facets[0], elements);
         if (elements.Size() == 0)
             throw Exception(
                 "GradCF: a full boundary gradient requires an adjacent "

@@ -15,14 +15,11 @@ namespace ngfem
   protected:
     Array<shared_ptr<CoefficientFunction>> operands;
     shared_ptr<CoefficientFunction> evaluator;
-    // Evaluation graph layout (independent of the semantic operands above):
-    // false: expose the evaluator's children and forward their precomputed
-    //        values/patterns and code-generation indices to the evaluator.
-    // true:  expose the evaluator itself as one child and copy its result.
-    //        Proxy derivatives need this so NGSolve can discover a leaf proxy.
-    // InputCoefficientFunctions, T_Evaluate, NonZeroPattern and GenerateCode
-    // must all use the same layout. Direct evaluation always delegates.
-    bool evaluator_as_input;
+    // Direct evaluation uses evaluator. A parent supplies either the
+    // evaluator's precomputed inputs or the result of one explicit child.
+    // The explicit child may be the evaluator itself or its uncompiled value.
+    shared_ptr<CoefficientFunction> evaluation_child;
+    bool IsEvaluatorDerivedProxy(const CoefficientFunction *var) const;
     virtual shared_ptr<CoefficientFunction> Rebuild(
         const Array<shared_ptr<CoefficientFunction>> &inputs) const = 0;
 
@@ -33,7 +30,8 @@ namespace ngfem
   public:
     SymbolicExpressionCoefficientFunction(
         const Array<shared_ptr<CoefficientFunction>> &aoperands,
-        shared_ptr<CoefficientFunction> aevaluator, bool as_input = false);
+        shared_ptr<CoefficientFunction> aevaluator,
+        shared_ptr<CoefficientFunction> aevaluation_child = nullptr);
 
     /// Native value graph used for numerical evaluation. Semantic callers
     /// must retain this node itself as an operand and use this accessor only
@@ -64,7 +62,7 @@ namespace ngfem
     void T_Evaluate(const MIR &ir, FlatArray<BareSliceMatrix<T, ORD>> inputs,
                     BareSliceMatrix<T, ORD> values) const
     {
-      if (!evaluator_as_input)
+      if (!evaluation_child)
         evaluator->Evaluate(ir, inputs, values);
       else
         for (size_t ip = 0; ip < ir.Size(); ++ip)
@@ -84,7 +82,11 @@ namespace ngfem
   // Only a childless native zero is safe to discard as a symbolic operand.
   bool IsConstantZero(const shared_ptr<CoefficientFunction> &cf);
 
-  /// Remove metadata and semantic wrapper layers from an evaluator input.
+  /// Peel tensor metadata while retaining any semantic operation nodes.
+  shared_ptr<CoefficientFunction> StripTensorMetadata(
+      shared_ptr<CoefficientFunction> cf);
+
+  /// Remove metadata and one semantic wrapper layer from an evaluator input.
   /// The owning symbolic operation remains responsible for retaining the
   /// original operand for Diff and Transform.
   shared_ptr<CoefficientFunction> NativeCoefficientValue(
