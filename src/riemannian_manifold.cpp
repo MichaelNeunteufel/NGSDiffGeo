@@ -67,6 +67,28 @@ namespace ngfem
                 throw Exception(std::string(name) + ": mode must be between 0 and " + ToString(maximum));
         }
 
+        shared_ptr<CoefficientFunction> ApplyMetricToAxis(
+            const shared_ptr<TensorFieldCoefficientFunction> &tf,
+            const shared_ptr<CoefficientFunction> &metric, size_t axis)
+        {
+            const auto &meta = tf->Meta();
+            if (meta.Rank() <= 2)
+            {
+                if (axis == 0)
+                    return SymbolicMatrixProductCF(metric, tf);
+                return SymbolicMatrixProductCF(tf, metric);
+            }
+
+            const auto signature = meta.Sig();
+            const char output_label = signature[axis];
+            const char input_label = meta.FreshLabel();
+            auto input_signature = signature;
+            input_signature[axis] = input_label;
+            return SymbolicEinsumCF(
+                input_signature + "," + output_label + input_label + "->" + signature,
+                {tf, metric});
+        }
+
         struct CurvatureSources
         {
             shared_ptr<CoefficientFunction> g_deriv;
@@ -563,35 +585,9 @@ namespace ngfem
         if (!m.Covariant(index))
             throw Exception("Raise: index is already contravariant");
 
-        std::string sig = tf->GetSignature();
-        char a = sig[index];
-        char b = m.FreshLabel();
-
-        std::string lhs = sig;
-        lhs[index] = b;
-
-        std::string eins = lhs + "," + std::string(1, a) + std::string(1, b) + "->" + sig;
-
         auto mout = m.WithCovariant(index, false);
-        if (m.Rank() == 1 && index == 0)
-        {
-            auto out_cf = SymbolicMatrixProductCF(metric_inv, tf);
-            if (dynamic_pointer_cast<OneFormCoefficientFunction>(tf))
-                return VectorFieldCF(out_cf);
-            return TensorFieldCF(out_cf, mout);
-        }
-        if (m.Rank() == 2)
-        {
-            auto out_cf = index == 0
-                              ? SymbolicMatrixProductCF(metric_inv, tf)
-                              : SymbolicMatrixProductCF(tf, metric_inv);
-            return TensorFieldCF(out_cf, mout);
-        }
-        auto out_cf = SymbolicEinsumCF(
-            eins, {static_pointer_cast<CoefficientFunction>(tf), metric_inv});
-
-        // Higher-rank specializations retain their generic tensor type.
-        if (dynamic_pointer_cast<OneFormCoefficientFunction>(tf))
+        auto out_cf = ApplyMetricToAxis(tf, metric_inv, index);
+        if (m.Rank() == 1 && dynamic_pointer_cast<OneFormCoefficientFunction>(tf))
             return VectorFieldCF(out_cf);
 
         return TensorFieldCF(out_cf, mout);
@@ -624,35 +620,9 @@ namespace ngfem
         if (m.Covariant(index))
             throw Exception("Lower: index is already covariant");
 
-        std::string sig = tf->GetSignature();
-        char a = sig[index];
-        char b = m.FreshLabel();
-
-        std::string lhs = sig;
-        lhs[index] = b;
-
-        std::string eins = lhs + "," + std::string(1, a) + std::string(1, b) + "->" + sig;
-
         auto mout = m.WithCovariant(index, true);
-        if (m.Rank() == 1 && index == 0)
-        {
-            auto out_cf = SymbolicMatrixProductCF(metric, tf);
-            if (dynamic_pointer_cast<VectorFieldCoefficientFunction>(tf))
-                return OneFormCF(out_cf);
-            return TensorFieldCF(out_cf, mout);
-        }
-        if (m.Rank() == 2)
-        {
-            auto out_cf = index == 0
-                              ? SymbolicMatrixProductCF(metric, tf)
-                              : SymbolicMatrixProductCF(tf, metric);
-            return TensorFieldCF(out_cf, mout);
-        }
-        auto out_cf = SymbolicEinsumCF(
-            eins, {static_pointer_cast<CoefficientFunction>(tf), metric});
-
-        // if tf is a VectorFieldCoefficientFunction, return a OneFormCoefficientFunction
-        if (dynamic_pointer_cast<VectorFieldCoefficientFunction>(tf))
+        auto out_cf = ApplyMetricToAxis(tf, metric, index);
+        if (m.Rank() == 1 && dynamic_pointer_cast<VectorFieldCoefficientFunction>(tf))
             return OneFormCF(out_cf);
 
         return TensorFieldCF(out_cf, mout);
