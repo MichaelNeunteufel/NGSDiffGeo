@@ -57,6 +57,7 @@ namespace ngfem
         : SymbolicExpressionCoefficientFunction(inputs, MakeEvaluator(asig, inputs)),
           signature(std::move(asig)) {}
     auto GetCArgs() const { return tuple{signature, Array<shared_ptr<CoefficientFunction>>(operands)}; }
+    std::string_view Signature() const { return signature; }
     string GetDescription() const override { return "SymbolicEinsumCF " + signature; }
     shared_ptr<CoefficientFunction> Diff(const CoefficientFunction *var,
                                          shared_ptr<CoefficientFunction> dir) const override
@@ -109,6 +110,13 @@ namespace ngfem
       const Array<shared_ptr<CoefficientFunction>> &inputs)
   {
     return make_shared<SymbolicEinsumCoefficientFunction>(signature, inputs);
+  }
+
+  const Array<shared_ptr<CoefficientFunction>> *TrySymbolicEinsumInputs(
+      const shared_ptr<CoefficientFunction> &node, std::string_view signature)
+  {
+    auto einsum = dynamic_cast<const SymbolicEinsumCoefficientFunction *>(node.get());
+    return einsum && einsum->Signature() == signature ? &einsum->SemanticOperands() : nullptr;
   }
 
   static ngcore::RegisterClassForArchive<SymbolicEinsumCoefficientFunction,

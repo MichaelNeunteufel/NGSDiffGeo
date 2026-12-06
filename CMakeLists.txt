@@ -14,6 +14,7 @@ add_ngsolve_addon(
   src/ngsdiffgeo.cpp
   src/riemannian_manifold.cpp
   src/tensor_fields.cpp
+  src/rank_three_metric_product.cpp
   src/symbolic_expression.cpp
   src/coefficient_grad.cpp
   src/kforms_basis.cpp

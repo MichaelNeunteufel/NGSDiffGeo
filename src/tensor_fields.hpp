@@ -222,6 +222,9 @@ namespace ngfem
     shared_ptr<CoefficientFunction> SymbolicEinsumCF(
         const std::string &signature,
         const Array<shared_ptr<CoefficientFunction>> &inputs);
+    /// Return the semantic inputs when the node has the requested einsum signature.
+    const Array<shared_ptr<CoefficientFunction>> *TrySymbolicEinsumInputs(
+        const shared_ptr<CoefficientFunction> &node, std::string_view signature);
 
     /// Sum and scalar product retaining zero-valued symbolic operands.
     shared_ptr<CoefficientFunction> SymbolicSumCF(
@@ -239,6 +242,11 @@ namespace ngfem
         shared_ptr<CoefficientFunction> b,
         const Array<shared_ptr<CoefficientFunction>> &metrics,
         const Array<int> &metric_axes);
+    /// Fully covariant rank-three contraction with one inverse metric per slot.
+    shared_ptr<CoefficientFunction> SymbolicCovariantRankThreeInnerProductCF(
+        const shared_ptr<CoefficientFunction> &left,
+        const shared_ptr<CoefficientFunction> &right,
+        const shared_ptr<CoefficientFunction> &inverse);
     shared_ptr<CoefficientFunction> SymbolicTraceCF(
         shared_ptr<CoefficientFunction> value);
     shared_ptr<CoefficientFunction> SymbolicTransposeCF(

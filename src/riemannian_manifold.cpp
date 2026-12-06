@@ -903,47 +903,22 @@ namespace ngfem
                     return ScalarFieldCF(std::move(compact), dim);
         }
 
-        if (cov_ind1.size() == 1)
+        if (cov_ind1.size() == 1 || cov_ind1.size() == 2)
         {
             Array<shared_ptr<CoefficientFunction>> metrics;
             Array<int> axes;
-            if (cov_ind1[0] == cov_ind2[0])
-            {
-                metrics.Append(cov_ind1[0] == '1' ? metric_inv : metric);
-                axes.Append(0);
-            }
-            return apply_form_scaling(
-                ScalarFieldCF(SymbolicMetricInnerProductCF(c1, c2, metrics, axes), dim));
-        }
-
-        if (cov_ind1.size() == 2)
-        {
-            Array<shared_ptr<CoefficientFunction>> metrics;
-            Array<int> axes;
-            if (cov_ind1[0] == cov_ind2[0])
-            {
-                metrics.Append(cov_ind1[0] == '1' ? metric_inv : metric);
-                axes.Append(0);
-            }
-            if (cov_ind1[1] == cov_ind2[1])
-            {
-                metrics.Append(cov_ind1[1] == '1' ? metric_inv : metric);
-                axes.Append(1);
-            }
+            for (size_t axis = 0; axis < cov_ind1.size(); ++axis)
+                if (cov_ind1[axis] == cov_ind2[axis])
+                {
+                    metrics.Append(cov_ind1[axis] == '1' ? metric_inv : metric);
+                    axes.Append(int(axis));
+                }
             return apply_form_scaling(
                 ScalarFieldCF(SymbolicMetricInnerProductCF(c1, c2, metrics, axes), dim));
         }
 
         if (vb == VOL && !forms && cov_ind1 == "111" && cov_ind2 == "111")
-        {
-            // Raise each slot separately. With dense tensors this takes O(d^4)
-            // operations instead of summing over six independent indices.
-            // A final einsum also preserves the bilinear complex convention.
-            auto raised = SymbolicEinsumCF("ia,abc->ibc", {metric_inv, c2});
-            raised = SymbolicEinsumCF("jb,ibc->ijc", {metric_inv, raised});
-            raised = SymbolicEinsumCF("kc,ijc->ijk", {metric_inv, raised});
-            return ScalarFieldCF(SymbolicEinsumCF("ijk,ijk->", {c1, raised}), dim);
-        }
+            return ScalarFieldCF(SymbolicCovariantRankThreeInnerProductCF(c1, c2, metric_inv), dim);
 
         auto meta = c1->Meta();
         string signature_c1 = meta.Sig();
