@@ -354,6 +354,42 @@ def test_integration_by_parts_3d():
     return
 
 
+@pytest.mark.parametrize(
+    ("left_type", "right_type", "non_diagonal_value"),
+    [
+        pytest.param(dg.VectorField, dg.VectorField, (0.5, -1, 1.5), id="vectors"),
+        pytest.param(dg.VectorField, dg.OneForm, (0, 0, 1), id="vector-form"),
+        pytest.param(dg.OneForm, dg.VectorField, (0, -0.5, 1), id="form-vector"),
+        pytest.param(dg.OneForm, dg.OneForm, (0, 0, 0.5), id="forms"),
+    ],
+)
+@pytest.mark.parametrize("non_diagonal", [False, True], ids=["euclidean", "non-diagonal"])
+def test_cross_volume_tensor(
+    left_type, right_type, non_diagonal_value, non_diagonal, make_unit_cube_mesh
+):
+    mesh = make_unit_cube_mesh(maxh=0.8)
+    point = mesh(0.2, 0.3, 0.4)
+    if non_diagonal:
+        metric = CF((2, 1, 0, 1, 2, 1, 0, 1, 2), dims=(3, 3))
+        # The value is (a x b)/2 in coordinates, where a and b are the
+        # covariant representatives and sqrt(det(g)) = 2.
+        expected = non_diagonal_value
+    else:
+        metric = Id(3)
+        expected = (0, 0, 1)
+    manifold = dg.RiemannianManifold(metric)
+    left = left_type(CF((1, 0, 0)))
+    right = right_type(CF((0, 1, 0)))
+
+    for first, second, sign in ((left, right, 1), (right, left, -1)):
+        actual = manifold.Cross(first, second)
+        assert tuple(actual.dims) == (3,)
+        assert actual.covariant_indices == "0"
+        assert actual(point) == pytest.approx(
+            tuple(sign * component for component in expected), abs=1e-12
+        )
+
+
 def test_covcurl_rowwise_covariant_tensor_3d_euclidean():
     mesh = Mesh(unit_cube.GenerateMesh(maxh=0.3))
     mf = dg.RiemannianManifold(Id(3))

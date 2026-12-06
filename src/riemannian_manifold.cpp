@@ -1009,7 +1009,7 @@ namespace ngfem
         else
         {
             // c1 vector field, c2 1-form
-            return VectorFieldCF(SymbolicEinsumCF("ijk,jl,l,k->i", {g_inv, GetLeviCivitaSymbol(false), g, c1, c2}));
+            return VectorFieldCF(SymbolicEinsumCF("ijk,jl,l,k->i", {GetLeviCivitaSymbol(false), g, c1, c2}));
         }
     }
 
