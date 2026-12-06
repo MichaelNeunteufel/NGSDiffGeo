@@ -33,6 +33,7 @@ namespace ngfem
         bool is_regge;
         bool is_proxy;
         bool change_riemann_sign;
+        const double normal_sign;
         shared_ptr<ngcomp::FESpace> regge_space;
 
         // metric tensor, its inverse, derivative, and volume forms

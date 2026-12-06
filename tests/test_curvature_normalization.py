@@ -84,3 +84,45 @@ def test_inward_sff_matches_outward_paper_convention():
     einstein_facet = mf.Raise(mf.S(mf.SFF), [0, 1], vb=ng.BND)
     difference = q_facet.coef + einstein_facet.coef
     assert ng.Integrate(ng.InnerProduct(difference, difference) * faces, mesh) < 1e-10
+
+
+@pytest.mark.parametrize("normal_sign", [1, -1])
+def test_curved_sff_on_quadratic_paraboloid(normal_sign):
+    curvature = 0.6
+    mesh = MakeStructured3DMesh(
+        hexes=False, nx=1, ny=1, nz=1, secondorder=True,
+        mapping=lambda x, y, z: (x, y, z + 0.5 * curvature * (x**2 + y**2)),
+    )
+    metric = ng.CF((2, 0.3, 0.2, 0.3, 3, 0.4, 0.2, 0.4, 4), dims=(3, 3))
+    manifold = dg.RiemannianManifold(metric, normal_sign=normal_sign)
+    tangent_x = ng.CF((1, 0, curvature * ng.x))
+    tangent_y = ng.CF((0, 1, curvature * ng.y))
+    normal_covector = ng.CF((-curvature * ng.x, -curvature * ng.y, 1))
+    normal = ng.Inv(metric) * normal_covector
+    # The quadratic graph has F_xx = F_yy = curvature * e_z and F_xy = 0.
+    expected_diagonal = normal_sign * curvature / ng.sqrt(ng.InnerProduct(normal_covector, normal))
+    gram_xx = ng.InnerProduct(metric * tangent_x, tangent_x)
+    gram_xy = ng.InnerProduct(metric * tangent_x, tangent_y)
+    gram_yy = ng.InnerProduct(metric * tangent_y, tangent_y)
+    expected_mean = expected_diagonal * (gram_xx + gram_yy) / (gram_xx * gram_yy - gram_xy**2)
+
+    sff = manifold.SFF.coef
+    off_diagonal = ng.InnerProduct(tangent_x, sff * tangent_y)
+    normal_component = sff * normal
+    error = (
+        (ng.InnerProduct(tangent_x, sff * tangent_x) - expected_diagonal)**2
+        + (ng.InnerProduct(tangent_y, sff * tangent_y) - expected_diagonal)**2
+        + off_diagonal**2
+        + ng.InnerProduct(normal_component, normal_component)
+        + (manifold.MeanCurvature - expected_mean)**2
+    )
+
+    top = ng.ds("top", bonus_intorder=8)
+    graph_distance = ng.z - 1 - 0.5 * curvature * (ng.x**2 + ng.y**2)
+    on_top = ng.IfPos(1e-12 - graph_distance**2, 1, 0)
+    element_facets = ng.dx(element_boundary=True, bonus_intorder=8)
+    area = ng.Integrate(ng.CF(1) * top, mesh)
+    assert area > 1
+    assert ng.Integrate(on_top * element_facets, mesh) == pytest.approx(area, abs=1e-11)
+    assert ng.Integrate(error * top, mesh) < 1e-18
+    assert ng.Integrate(on_top * error * element_facets, mesh) < 1e-18

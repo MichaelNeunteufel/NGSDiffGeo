@@ -341,13 +341,14 @@ namespace ngfem
 
     using namespace std;
     RiemannianManifold::RiemannianManifold(shared_ptr<CoefficientFunction> _g, double normal_sign_, bool change_riemann_sign_)
-        : has_trial(false), is_regge(false), is_proxy(false), change_riemann_sign(change_riemann_sign_), regge_space(nullptr), g(_g)
+        : has_trial(false), is_regge(false), is_proxy(false), change_riemann_sign(change_riemann_sign_),
+          normal_sign(normal_sign_), regge_space(nullptr), g(_g)
     {
         if (!_g)
             throw Exception("In RMF: metric must be non-null");
         if (_g->Dimensions().Size() != 2 || _g->Dimensions()[0] != _g->Dimensions()[1])
             throw Exception("In RMF: input must be a square matrix");
-        if (normal_sign_ != 1.0 && normal_sign_ != -1.0)
+        if (normal_sign != 1.0 && normal_sign != -1.0)
             throw Exception("In RMF: normal_sign must be +1 or -1");
 
         // check if _g involves a trial function
@@ -391,7 +392,7 @@ namespace ngfem
         vol[VOL] = sqrt(det_g);
         auto one_cf = make_shared<ConstantCoefficientFunction>(1.0);
         tv = TangentialVectorCF(dim, false);
-        nv = normal_sign_ * NormalVectorCF(dim);
+        nv = normal_sign * NormalVectorCF(dim);
 
         vol[BND] = one_cf;
         vol[BBND] = one_cf;
@@ -505,7 +506,14 @@ namespace ngfem
             Ricci = sources.Ricci;
             Einstein = sources.Einstein;
             Scalar = sources.Scalar;
-            SFF = DoubleFormCF(EinsumCF("ia,ijk,k,jb->ab", {P_F_g, chr1->Reshape(Array<int>({dim, dim, dim})), g_nv, P_F_g}), 1, 1, dim);
+            auto connection = EinsumCF("ijk,k->ij",
+                {chr1->Reshape(Array<int>{dim, dim, dim}), g_nv});
+            // NGSolve's Weingarten tensor differentiates the unflipped
+            // Euclidean normal. With II(X,Y) = g(n_g, nabla_X Y), the
+            // mapped facet contribution is its negative scaled by g(n_g, n_e).
+            auto geometry = (-normal_sign * vol[VOL] / vol[BND]) * WeingartenCF(dim);
+            auto projected = EinsumCF("ia,ij,jb->ab", {P_F_g, connection + geometry, P_F_g});
+            SFF = DoubleFormCF(projected, 1, 1, dim);
         });
     }
 

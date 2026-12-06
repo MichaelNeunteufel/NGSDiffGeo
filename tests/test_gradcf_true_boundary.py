@@ -1,6 +1,7 @@
 """Full ambient derivatives retain their normal part on true boundary rules."""
 
 import pickle
+from math import asinh, sqrt
 
 import ngsdiffgeo as dg
 import ngsolve as ng
@@ -261,3 +262,117 @@ def test_regge_boundary_curvatures_use_the_full_volume_metric(dim, simd, normal_
     # Native volume curvature must still use the full original Regge metric.
     difference = regge.Scalar - analytic.Scalar
     assert ng.sqrt(ng.Integrate(difference**2, mesh)) < 3e-7
+
+
+@pytest.mark.parametrize("normal_sign", [1, -1])
+@pytest.mark.parametrize(
+    "element_boundary", [False, True], ids=["true-boundary", "element-facets"]
+)
+@pytest.mark.parametrize(
+    "stretch_derivative", [0.0, 0.25], ids=["euclidean", "variable-metric"]
+)
+def test_curved_disk_second_fundamental_form_and_curvatures(
+    normal_sign, element_boundary, stretch_derivative
+):
+    geometry = OCCGeometry(Circle((0, 0), 1).Face(), dim=2)
+    mesh = ng.Mesh(geometry.GenerateMesh(maxh=0.25)).Curve(4)
+    measure = (
+        ng.dx(element_boundary=True, bonus_intorder=8)
+        if element_boundary
+        else ng.ds(bonus_intorder=8)
+    )
+    stretch = 1 + stretch_derivative * ng.x
+    metric = ng.CF((stretch**2, 0, 0, 1), dims=(2, 2))
+    manifold = dg.RiemannianManifold(metric, normal_sign=normal_sign)
+    weingarten = ng.specialcf.Weingarten(2)
+    if stretch_derivative == 0:
+        expected_sff = -normal_sign * weingarten
+        expected_curvature = -normal_sign * ng.Trace(weingarten)
+    else:
+        normal = ng.specialcf.normal(2)
+        tangent = ng.CF((-normal[1], normal[0]))
+        tangent_norm_squared = ng.InnerProduct(metric * tangent, tangent)
+        tangent_form = metric * tangent / tangent_norm_squared
+        dual_normal_norm = ng.sqrt((normal[0] / stretch)**2 + normal[1]**2)
+        # For g = diag(stretch^2, 1), Gamma^x_xx = stretch'/stretch is
+        # the only connection coefficient. Use the realized facet curvature.
+        connection = stretch_derivative * normal[0] * tangent[0]**2 / stretch
+        euclidean_sff = -ng.InnerProduct(weingarten * tangent, tangent)
+        sff_tt = normal_sign * (euclidean_sff + connection) / dual_normal_norm
+        expected_sff = sff_tt * ng.OuterProduct(tangent_form, tangent_form)
+        expected_curvature = sff_tt / tangent_norm_squared
+
+    sff = manifold.SFF
+    assert tuple(sff.dims) == (2, 2)
+    assert sff.covariant_indices == "11"
+    differences = (
+        sff - expected_sff,
+        manifold.MeanCurvature - expected_curvature,
+        manifold.GeodesicCurvature - expected_curvature,
+    )
+    squared_error = sum(ng.InnerProduct(value, value) for value in differences)
+    assert ng.Integrate(squared_error * measure, mesh) < 1e-14
+
+
+@pytest.mark.parametrize("simd", [False, True])
+def test_curved_disk_second_fundamental_form_in_boundary_assembly(simd):
+    geometry = OCCGeometry(Circle((0, 0), 1).Face(), dim=2)
+    mesh = ng.Mesh(geometry.GenerateMesh(maxh=0.25)).Curve(4)
+    manifold = dg.RiemannianManifold(ng.Id(2))
+    weingarten = ng.specialcf.Weingarten(2)
+    difference = manifold.SFF.Compile() + weingarten
+
+    error, simd_enabled = _boundary_form_integral(
+        ng.InnerProduct(difference, difference), mesh, simd
+    )
+
+    assert simd_enabled == simd
+    assert error < 1e-14
+
+
+def test_regge_second_fundamental_form_on_quadratic_boundary():
+    mesh = MakeStructured2DMesh(quads=False, nx=2, ny=2)
+    kappa = 0.5
+    height = kappa * ng.x**2 / 2
+    deformation = ng.GridFunction(ng.VectorH1(mesh, order=2))
+    deformation.Set(ng.CF((0, height)))
+    mesh.SetDeformation(deformation)
+    metric = ng.CF(((1 + ng.x / 4)**2, 0, 0, 1), dims=(2, 2))
+    field = ng.GridFunction(ng.HCurlCurl(mesh, order=2))
+    field.Set(metric)
+    metric_error = field - metric
+    assert ng.Integrate(ng.InnerProduct(metric_error, metric_error), mesh) < 1e-20
+    manifold = dg.RiemannianManifold(field)
+
+    tangent = ng.CF((1, kappa * ng.x))
+    tangent_lowered = metric * tangent
+    tangent_norm_squared = ng.InnerProduct(tangent_lowered, tangent)
+    # The metric maps isometrically by (x,y) -> (x+x^2/8,y). The bottom
+    # curve in those Euclidean coordinates has the signed curvature below.
+    expected_curvature = -kappa / tangent_norm_squared**1.5
+    expected_sff = (
+        expected_curvature
+        * ng.OuterProduct(tangent_lowered, tangent_lowered)
+        / tangent_norm_squared
+    )
+    differences = (
+        manifold.SFF - expected_sff,
+        manifold.MeanCurvature - expected_curvature,
+        manifold.GeodesicCurvature - expected_curvature,
+    )
+    squared_error = sum(ng.InnerProduct(value, value) for value in differences)
+    on_bottom = ng.IfPos(1e-12 - (ng.y - height)**2, 1, 0)
+    measures = (
+        (ng.CF(1), ng.ds("bottom", bonus_intorder=8)),
+        (on_bottom, ng.dx(element_boundary=True, bonus_intorder=8)),
+    )
+    length = (sqrt(1 + kappa**2) + asinh(kappa) / kappa) / 2
+    for restriction, measure in measures:
+        assert ng.Integrate(restriction * measure, mesh) == pytest.approx(
+            length, abs=1e-12
+        )
+    errors = tuple(
+        ng.Integrate(squared_error * restriction * measure, mesh)
+        for restriction, measure in measures
+    )
+    assert errors == pytest.approx((0, 0), abs=1e-14)

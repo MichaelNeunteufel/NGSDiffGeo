@@ -288,6 +288,30 @@ results. Do not validate one curvature path only against another expression
 that reuses the same convention code.
 
 
+``SFF`` is the second fundamental form :math:`\mathrm{II}(X,Y)=g(n_g,\nabla_X Y)`
+on mapped facets. For a facet parametrization :math:`F`, its chart components are
+
+.. math::
+
+   \mathrm{II}_{ab} = g(n_g,\partial_{ab}F)
+      + \Gamma_{ijk}F_a^i F_b^j n_g^k.
+
+The first term vanishes on affine facets. In ambient coordinates the code
+uses NGSolve's Euclidean Weingarten tensor :math:`W=\nabla_\Gamma n_e` for the
+unflipped Euclidean unit normal :math:`n_e`. It subtracts
+:math:`s\,(w_{\mathrm{VOL}}/w_{\mathrm{BND}}) W` from the Christoffel contribution
+and projects both slots with the metric facet projector. Here :math:`s` is
+``normal_sign`` and :math:`w` is the corresponding ``VolumeForm`` density.
+
+Evaluate ``SFF`` on true boundaries with ``ds`` or on element facets with
+``dx(element_boundary=True)``. A Regge grid function uses the adjacent
+volume facet for true-boundary evaluation, including the full metric and
+connection. ``MeanCurvature`` takes the trace with the tangential metric
+inverse. In 2D ``GeodesicCurvature`` evaluates the form on the metric-unit
+boundary tangent in both slots. Reversing ``normal_sign`` reverses all three
+quantities.
+
+
 Validation and maintenance
 --------------------------
 
