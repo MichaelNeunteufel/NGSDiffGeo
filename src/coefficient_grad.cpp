@@ -676,6 +676,19 @@ namespace ngfem
             return {exact};
         }
 
+        shared_ptr<CoefficientFunction> DiffJacobi(const CoefficientFunction *var,
+                                                    T_DJC &cache) const override
+        {
+            // The exact coordinate graph contains no finite-element proxies.
+            if (dynamic_cast<const ProxyFunction *>(var))
+            {
+                Array<int> shape(Dimensions());
+                shape.Append(var->Dimensions());
+                return ZeroCF(shape);
+            }
+            return CoefficientFunction::DiffJacobi(var, cache);
+        }
+
         using BASE::Evaluate;
         double Evaluate(const BaseMappedIntegrationPoint &) const override
         {
@@ -685,17 +698,11 @@ namespace ngfem
         template <typename MIR, typename T, ORDERING ORD>
         void T_Evaluate(const MIR &mir, BareSliceMatrix<T, ORD> values) const
         {
-            if constexpr (std::is_same_v<T, double> || std::is_same_v<T, Complex> ||
-                          std::is_same_v<T, SIMD<double>> || std::is_same_v<T, SIMD<Complex>>)
-            {
-                if (mir.IsComplex())
-                    return stencil->Evaluate(mir, values);
-                CheckCoordinateDerivativeRule(mir.GetTransformation(), mir.DimSpace(),
-                                              mir.DimElement(), dim);
-                exact->Evaluate(mir, values);
-            }
-            else
-                throw Exception("GradCF: this scalar evaluation type is not supported");
+            if (mir.IsComplex())
+                return stencil->Evaluate(mir, values);
+            CheckCoordinateDerivativeRule(mir.GetTransformation(), mir.DimSpace(),
+                                          mir.DimElement(), dim);
+            exact->Evaluate(mir, values);
         }
 
         template <typename MIR, typename T, ORDERING ORD>

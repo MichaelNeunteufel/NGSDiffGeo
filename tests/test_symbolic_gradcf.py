@@ -9,6 +9,7 @@ from ngsolve import (
     InnerProduct,
     Mesh,
     Norm,
+    Parameter,
     SymbolicBFI,
     Variation,
     dx,
@@ -141,6 +142,46 @@ def test_gradcf_variation_assemble_linearization_matches_reference_bilinear_form
     diff = variation_form.mat.CreateMatrix()
     diff.AsVector().data = variation_form.mat.AsVector() - reference.mat.AsVector()
     assert Norm(diff.AsVector()) < 1e-8
+
+
+@pytest.fixture(params=["gradient", "hessian"])
+def exact_coordinate_coefficient(request):
+    amplitude = Parameter(1.75)
+    polynomial = amplitude * x * x * x * (1 + y) + y
+    if request.param == "gradient":
+        return ngd.GradCF(polynomial, 2)[0], 3 * amplitude * x * x * (1 + y)
+    return ngd.HesseCF(polynomial, 2)[0, 0], 6 * amplitude * x * (1 + y)
+
+
+def test_exact_coordinate_coefficient_in_variation(exact_coordinate_coefficient):
+    _, fes = _mesh_and_space()
+    u, v = fes.TnT()
+    coefficient, expected = exact_coordinate_coefficient
+    measure = dx(bonus_intorder=4)
+    state = GridFunction(fes)
+    state.Set(x * y + 0.2 * x)
+
+    variation = BilinearForm(fes, symmetric=False)
+    variation += Variation(coefficient * u * u * measure)
+    variation.AssembleLinearization(state.vec)
+
+    reference = BilinearForm(fes, symmetric=False)
+    reference += 2 * expected * u * v * measure
+    reference.Assemble()
+
+    difference = variation.mat.CreateMatrix()
+    difference.AsVector().data = variation.mat.AsVector() - reference.mat.AsVector()
+    assert Norm(difference.AsVector()) < 1e-10
+
+
+def test_exact_coordinate_coefficient_diff_with_proxy(exact_coordinate_coefficient):
+    _, fes = _mesh_and_space()
+    u, v = fes.TnT()
+    coefficient, expected = exact_coordinate_coefficient
+
+    derivative = (coefficient * u).Diff(u)
+
+    _assert_zero_form(fes, (derivative - expected) * u * v, tol=1e-10)
 
 
 def test_gradcf_variation_of_nonlinear_squared_gradient_expression():
