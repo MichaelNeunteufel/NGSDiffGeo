@@ -1,4 +1,4 @@
-#include "coefficient_grad.hpp"
+#include "coefficient_grad_stencil.hpp"
 #include "tensor_fields.hpp"
 #include "symbolic_expression.hpp"
 #include <core/register_archive.hpp>

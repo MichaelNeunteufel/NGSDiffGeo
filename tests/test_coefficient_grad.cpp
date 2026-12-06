@@ -1,4 +1,4 @@
-#include "coefficient_grad.hpp"
+#include "coefficient_grad_stencil.hpp"
 
 #include <elementtransformation.hpp>
 
