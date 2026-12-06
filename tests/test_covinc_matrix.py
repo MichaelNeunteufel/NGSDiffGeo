@@ -99,6 +99,20 @@ def test_covinc_linear_regression_and_quadratic_normalization(simd):
 
 
 @pytest.mark.parametrize(
+    ("shear", "diagonal"),
+    [(0, 1), (ng.x * ng.y, ng.x**2)],
+    ids=["constant", "quadratic-compatible"],
+)
+def test_covinc_matrix_vanishes_for_compatible_strains(shear, diagonal):
+    mesh = ng.Mesh(unit_cube.GenerateMesh(maxh=1))
+    manifold = dg.RiemannianManifold(ng.Id(3))
+    # These are sym gradients of (0, y, 0) and (0, x**2 * y, 0).
+    sigma = ng.CF((0, shear, 0, shear, diagonal, 0, 0, 0, 0), dims=(3, 3))
+    result = manifold.CovInc(dg.TensorField(sigma, "11"), matrix=True)
+    assert ng.sqrt(ng.Integrate(ng.InnerProduct(result, result), mesh)) < 3e-8
+
+
+@pytest.mark.parametrize(
     "matrix_space",
     [False, pytest.param(True, marks=pytest.mark.slow_integration)],
     ids=["scalar-H1", "matrix-H1"],
