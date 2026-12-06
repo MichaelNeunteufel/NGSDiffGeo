@@ -66,9 +66,11 @@ The ``VorB`` argument selects metric data on an intrinsic stratum:
    in every output slot after differentiation.
 
 ``BBND``
-   The edge-tangential metric and inverse in 3D. In 2D, a vertex has zero
-   tangent space. ``G_E`` and ``G_E_inv`` represent its metric and tangential
-   inverse as zero matrices of shape ``(2, 2)`` with variance ``"11"`` and
+   The edge-tangential metric and inverse in 3D. The
+   :ref:`edge Hodge orientation <bbnd-edge-hodge-orientation>` applies to
+   tetrahedral element edges. In 2D, a vertex has zero tangent space.
+   ``G_E`` and ``G_E_inv`` represent its metric and tangential inverse as zero
+   matrices of shape ``(2, 2)`` with variance ``"11"`` and
    ``"00"``, respectively. Raising, lowering, traces and pairings with a
    contracted tensor index use the point tangent space, including pairings
    of opposite variances. The vertex volume factor is one. Scalar products

@@ -1,6 +1,10 @@
+from math import sqrt
+
 import pytest
+from netgen.meshing import Element3D, MeshPoint, Pnt
+from netgen.meshing import Mesh as NetgenMesh
 from netgen.occ import unit_cube, unit_square
-from ngsolve import BBND, CF, Id, Mesh, x, y, z
+from ngsolve import BBND, CF, Id, IfPos, Integrate, Mesh, dx, specialcf, x, y, z
 from ngsolve.fem import Einsum
 
 import ngsdiffgeo as dg
@@ -199,6 +203,88 @@ def test_hodge_star_bbnd_doubleform_and_slots_3d():
     assert star_right.degree_right == 0
     back_right = dg.inv_star(star_right, rm, vb=BBND, slot="right")
     assert l2_error_bbnd(back_right, df, mesh) < 1e-10
+
+
+@pytest.mark.parametrize("normal_sign", [-1, 1])
+@pytest.mark.parametrize("non_diagonal", [False, True], ids=["euclidean", "non-diagonal"])
+@pytest.mark.parametrize(
+    "reverse_numbering", [False, True], ids=["ascending-ids", "descending-ids"]
+)
+def test_hodge_star_bbnd_on_numbered_tetrahedron_edge(
+    normal_sign, non_diagonal, reverse_numbering
+):
+    coordinates = ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1))
+    numbering = (1, 0, 2, 3, 4) if reverse_numbering else (0, 1, 2, 3, 4)
+    netgen_mesh = NetgenMesh(dim=3)
+    vertices = {
+        index: netgen_mesh.Add(MeshPoint(Pnt(*coordinates[index])))
+        for index in numbering
+    }
+    for tetrahedron in ((0, 1, 2, 3), (0, 2, 1, 4)):
+        netgen_mesh.Add(Element3D(1, [vertices[index] for index in tetrahedron]))
+    mesh = Mesh(netgen_mesh)
+    # The physical arrow from the origin to e_x has unit coordinate length.
+    on_arrow = IfPos(1e-12 - y**2 - z**2, 1, 0)
+    edge_measure = dx(element_vb=BBND)
+
+    def edge_integrals(value):
+        return tuple(
+            Integrate(value * on_arrow * edge_measure, mesh, element_wise=True)
+        )
+
+    tangent_sign = -1 if reverse_numbering else 1
+    assert edge_integrals(CF(1)) == pytest.approx((1, 1), abs=1e-12)
+    native_tangent = specialcf.tangential(3, consistent=True)
+    assert edge_integrals(native_tangent[0]) == pytest.approx(
+        (tangent_sign, tangent_sign), abs=1e-12
+    )
+
+    if non_diagonal:
+        metric = CF((3, 1, 0.5, 1, 4, 0.75, 0.5, 0.75, 5), dims=(3, 3))
+        metric_column = (3, 1, 0.5)
+    else:
+        metric = Id(3)
+        metric_column = (1, 0, 0)
+    edge_length = sqrt(metric_column[0])
+    manifold = dg.RiemannianManifold(metric, normal_sign=normal_sign)
+    one = dg.ScalarField(1, dim=3)
+    alpha = dg.OneForm(CF((1, 0, 0)))
+    beta = dg.OneForm(CF((0, 1, 0)))
+
+    # The ordered normal-conormal frame gives the negative sign relative
+    # to the native tangent, which follows ascending endpoint IDs.
+    expected_alpha = -tangent_sign / edge_length
+    star_one = dg.star(one, manifold, vb=BBND)
+    star_alpha = dg.star(alpha, manifold, vb=BBND)
+    assert star_one.degree == 1
+    assert star_alpha.degree == 0
+    for axis, component in enumerate(metric_column):
+        expected = expected_alpha * component
+        assert edge_integrals(star_one.coef[axis]) == pytest.approx(
+            (expected, expected), abs=1e-12
+        )
+    assert edge_integrals(star_alpha.coef) == pytest.approx(
+        (expected_alpha, expected_alpha), abs=1e-12
+    )
+
+    for slot, left, right, degrees in (
+        ("left", alpha, beta, (0, 1)),
+        ("right", beta, alpha, (1, 0)),
+    ):
+        form = dg.DoubleForm(Einsum("i,j->ij", left, right), p=1, q=1, dim=3)
+        result = dg.star(form, manifold, vb=BBND, slot=slot)
+        assert (result.degree_left, result.degree_right) == degrees
+        # The unstarred block still evaluates on the transverse vector e_y.
+        assert edge_integrals(result.coef[1]) == pytest.approx(
+            (expected_alpha, expected_alpha), abs=1e-12
+        )
+
+    form = dg.DoubleForm(Einsum("i,j->ij", alpha, alpha), p=1, q=1, dim=3)
+    result = dg.star(form, manifold, vb=BBND)
+    assert (result.degree_left, result.degree_right) == (0, 0)
+    assert edge_integrals(result.coef) == pytest.approx(
+        (expected_alpha**2, expected_alpha**2), abs=1e-12
+    )
 
 
 if __name__ == "__main__":

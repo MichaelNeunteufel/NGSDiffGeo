@@ -223,6 +223,35 @@ input and output indices in the Levi-Civita symbol. Check single-slot
 double-form stars separately: applying both slots or testing only the
 double-star identity can hide an incorrect sign.
 
+.. _bbnd-edge-hodge-orientation:
+
+On a three-dimensional tetrahedral element edge, evaluate the ``BBND`` Hodge
+star with ``dx(element_vb=BBND)``. Each selected block uses the volume star,
+then inserts the metric unit normal ``edge_normal(0)`` and the metric unit
+conormal ``edge_conormal(0)`` in that order. Let :math:`t` be the metric-unit
+edge tangent directed from the smaller to the larger mesh vertex number.
+The ordered frame induces the edge orientation :math:`-t`, so for a scalar
+:math:`f` and a one-form :math:`\alpha` the star satisfies
+
+.. math::
+
+   \star_E f = -f\,t^\flat,\qquad \star_E\alpha = -\alpha(t).
+
+The frame sign follows from the ascending Euclidean tangent :math:`\ell`
+and the first incident facet direction :math:`q`. Put
+:math:`a=\ell\times q`. The normal is a positive multiple of :math:`g^{-1}a`,
+and the conormal is a positive multiple of :math:`q` after removing its metric
+edge-tangent and normal components. The sign of the determinant of the
+ordered frame :math:`(\nu,\mu,\ell)` is therefore the sign of
+:math:`-a\cdot g^{-1}a`, which is negative on a nondegenerate edge incidence.
+
+The rule applies independently to the left and right blocks. Exchanging the
+endpoint numbers reverses the sign of a single star relative to a fixed
+physical arrow. Applying both blocks cancels this sign. In intrinsic
+dimension one the inverse has the same sign as the forward star and recovers
+the tangential restriction. The edge frame has its own orientation, independent
+of the ``normal_sign`` argument for the facet normal.
+
 Proven compact K-forms retain independent-component storage through volume
 Hodge operations. Scalar and top-form stars depend only on the volume form;
 intermediate degrees use the same compact metric map as double forms. Dense
