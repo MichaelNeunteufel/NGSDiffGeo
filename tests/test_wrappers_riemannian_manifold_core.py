@@ -3,6 +3,7 @@ import pytest
 import ngsdiffgeo as dg
 from netgen.occ import Box, OCCGeometry, Pnt, Y, Z, unit_cube, unit_square
 from ngsolve import (
+    BBND,
     BND,
     CF,
     CoefficientFunction,
@@ -17,6 +18,7 @@ from ngsolve import (
     Mesh,
     OuterProduct,
     VOL,
+    ZeroCF,
     dx,
     sin,
     cos,
@@ -185,6 +187,128 @@ def test_submanifold_metric_bindings(property_name, variance):
     assert Integrate(CF(1), mesh, definedon=region) == pytest.approx(1)
     error = value.coef - expected
     assert Integrate(InnerProduct(error, error), mesh, definedon=region) < 1e-24
+
+
+@pytest.mark.parametrize(
+    "property_name, variance", [("G_E", "11"), ("G_E_inv", "00")]
+)
+def test_point_metric_bindings(property_name, variance, make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    points = mesh.BBoundaries(".*")
+    manifold = dg.RiemannianManifold(CF((2, 1, 1, 3), dims=(2, 2)))
+
+    metric = getattr(manifold, property_name)
+
+    assert isinstance(metric, dg.TensorField)
+    assert tuple(metric.dims) == (2, 2)
+    assert metric.covariant_indices == variance
+    squared_norm = InnerProduct(metric.coef, metric.coef)
+    assert Integrate(squared_norm, mesh, definedon=points) == pytest.approx(0)
+
+
+@pytest.mark.parametrize(
+    "operation, input_type, output_type, variance",
+    [
+        ("Raise", dg.OneForm, dg.VectorField, "0"),
+        ("Lower", dg.VectorField, dg.OneForm, "1"),
+    ],
+)
+def test_point_musical_maps(
+    operation, input_type, output_type, variance, make_unit_square_mesh
+):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    points = mesh.BBoundaries(".*")
+    manifold = dg.RiemannianManifold(CF((2, 1, 1, 3), dims=(2, 2)))
+    operand = input_type(CF((1, 2)))
+
+    value = getattr(manifold, operation)(operand, vb=BBND)
+
+    assert isinstance(value, output_type)
+    assert tuple(value.dims) == (2,)
+    assert value.covariant_indices == variance
+    squared_norm = InnerProduct(value.coef, value.coef)
+    assert Integrate(squared_norm, mesh, definedon=points) == pytest.approx(0)
+
+
+def test_point_trace_of_mixed_identity(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    points = mesh.BBoundaries(".*")
+    manifold = dg.RiemannianManifold(Id(2))
+
+    trace = manifold.Trace(dg.TensorField(Id(2), "10"), vb=BBND)
+
+    assert isinstance(trace, dg.ScalarField)
+    assert tuple(trace.dims) == ()
+    assert Integrate(trace, mesh, definedon=points) == pytest.approx(0)
+
+
+def test_point_mixed_trace_preserves_uncontracted_axes(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    points = mesh.BBoundaries(".*")
+    manifold = dg.RiemannianManifold(Id(2))
+    tensor = dg.TensorField(CF(tuple(range(1, 17)), dims=(2,) * 4), "1100")
+
+    trace = manifold.Trace(tensor, vb=BBND, index1=0, index2=2)
+
+    assert tuple(trace.dims) == (2, 2)
+    assert trace.covariant_indices == "10"
+    squared_norm = InnerProduct(trace.coef, trace.coef)
+    assert Integrate(squared_norm, mesh, definedon=points) == pytest.approx(0)
+
+
+@pytest.mark.parametrize(
+    "left_mask, right_mask",
+    [("11", "11"), ("00", "00"), ("11", "00"), ("110", "001")],
+)
+def test_point_tensor_pairing(left_mask, right_mask, make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    points = mesh.BBoundaries(".*")
+    manifold = dg.RiemannianManifold(CF((2, 1, 1, 3), dims=(2, 2)))
+    shape = (2,) * len(left_mask)
+    components = CF(tuple(range(1, 2 ** len(left_mask) + 1)), dims=shape)
+    left = dg.TensorField(components, left_mask)
+    right = dg.TensorField(components, right_mask)
+
+    product = manifold.InnerProduct(left, right, vb=BBND)
+
+    assert isinstance(product, dg.ScalarField)
+    assert tuple(product.dims) == ()
+    assert Integrate(product, mesh, definedon=points) == pytest.approx(0)
+
+
+def test_point_pairing_does_not_exhaust_tensor_index_labels(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    points = mesh.BBoundaries(".*")
+    manifold = dg.RiemannianManifold(Id(2))
+    # A matrix for every axis would require 54 labels. The shaped zero
+    # avoids allocating a dense array while exercising the rank contract.
+    rank = 27
+    zero = ZeroCF((2,) * rank)
+    left = dg.TensorField(zero, "1" * rank)
+    right = dg.TensorField(zero, "0" * rank)
+
+    product = manifold.InnerProduct(left, right, vb=BBND)
+
+    assert isinstance(product, dg.ScalarField)
+    assert tuple(product.dims) == ()
+    assert Integrate(product, mesh, definedon=points) == pytest.approx(0)
+
+
+def test_point_measure_and_normalized_scalar_pairing(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    points = mesh.BBoundaries(".*")
+    manifold = dg.RiemannianManifold(CF((2, 1, 1, 3), dims=(2, 2)))
+    left = dg.ScalarField(2, dim=2)
+    right = dg.ScalarField(3, dim=2)
+
+    density = manifold.VolumeForm(BBND)
+    product = manifold.InnerProduct(left, right, vb=BBND, forms=True)
+
+    assert Integrate(CF(1), mesh, definedon=points) == pytest.approx(4)
+    assert Integrate(density, mesh, definedon=points) == pytest.approx(4)
+    assert isinstance(product, dg.ScalarField)
+    assert Integrate(product * density, mesh, definedon=points) == pytest.approx(24)
+    assert Integrate(manifold.star(left, vb=BBND), mesh, definedon=points) == pytest.approx(8)
 
 
 def test_normal_sign_flips_boundary_normal():

@@ -314,6 +314,73 @@ def test_doubleform_trace_l0_identity(make_unit_square_mesh, rm_euclidean_2d):
     assert l2_error(traced, df, mesh) == pytest.approx(0)
 
 
+@pytest.fixture(params=["dense", "compact"])
+def point_doubleform(request):
+    if request.param == "compact":
+        dx_square = dg.DoubleForm(CF((1, 0, 0, 0), dims=(2, 2)), p=1, q=1, dim=2)
+        dy_square = dg.DoubleForm(CF((0, 0, 0, 1), dims=(2, 2)), p=1, q=1, dim=2)
+        return dg.Wedge(dx_square, dy_square)
+
+    area = ((0, 1), (-1, 0))
+    components = tuple(
+        area[i][j] * area[k][l]
+        for i in range(2)
+        for j in range(2)
+        for k in range(2)
+        for l in range(2)
+    )
+    return dg.DoubleForm(CF(components, dims=(2, 2, 2, 2)), p=2, q=2, dim=2)
+
+
+@pytest.mark.parametrize("forms", [False, True], ids=["full", "normalized"])
+def test_point_doubleform_inner_product(
+    make_unit_square_mesh, rm_euclidean_2d, point_doubleform, forms
+):
+    mesh = make_unit_square_mesh(maxh=0.5)
+    manifold = rm_euclidean_2d
+    volume = manifold.InnerProduct(point_doubleform, point_doubleform, forms=forms)
+    assert l2_norm(volume, mesh) == pytest.approx(1 if forms else 4)
+
+    point = manifold.InnerProduct(point_doubleform, point_doubleform, vb=BBND, forms=forms)
+    assert isinstance(point, dg.ScalarField)
+    assert l2_norm(point, mesh, vb=BBND) == pytest.approx(0)
+
+
+@pytest.mark.parametrize("operation", ["trace", "trace_sigma"])
+def test_point_doubleform_partial_trace(
+    make_unit_square_mesh, rm_euclidean_2d, point_doubleform, operation
+):
+    mesh = make_unit_square_mesh(maxh=0.5)
+    manifold = rm_euclidean_2d
+    if operation == "trace":
+        result = manifold.Trace(point_doubleform, vb=BBND, l=1)
+    else:
+        result = manifold.TraceSigma(point_doubleform, manifold.G, vb=BBND)
+
+    assert isinstance(result, dg.DoubleForm)
+    assert (result.degree_left, result.degree_right) == (1, 1)
+    assert tuple(result.dims) == (2, 2)
+    assert result.covariant_indices == "11"
+    assert l2_norm(result, mesh, vb=BBND) == pytest.approx(0)
+
+
+@pytest.mark.parametrize("operation", ["trace", "slot_full", "slot_normalized"])
+def test_point_doubleform_full_trace_and_slot_inner_product(
+    make_unit_square_mesh, rm_euclidean_2d, point_doubleform, operation
+):
+    mesh = make_unit_square_mesh(maxh=0.5)
+    manifold = rm_euclidean_2d
+    if operation == "trace":
+        result = manifold.Trace(point_doubleform, vb=BBND, l=2)
+    elif operation == "slot_full":
+        result = manifold.SlotInnerProduct(point_doubleform, vb=BBND, forms=False)
+    else:
+        result = dg.slot_inner_product(point_doubleform, manifold, vb=BBND, forms=True)
+
+    assert isinstance(result, dg.ScalarField)
+    assert l2_norm(result, mesh, vb=BBND) == pytest.approx(0)
+
+
 def test_inner_product_forms_scaling_kforms(make_unit_square_mesh, rm_euclidean_2d):
     mesh = make_unit_square_mesh(maxh=0.3)
     dim = 2

@@ -100,6 +100,60 @@ def test_double_form_normal_projection_is_pure_contraction_left():
     assert l2_error_bnd(proj, expected, mesh) < 1e-8
 
 
+def test_point_tensor_edge_projection(make_unit_square_mesh, rm_euclidean_2d):
+    mesh = make_unit_square_mesh(maxh=0.5)
+    manifold = rm_euclidean_2d
+    tensor = dg.TensorField(CF((1, 2, 3, 4), dims=(2, 2)), "01")
+    scalar = dg.ScalarField(2, dim=2)
+
+    projected = manifold.ProjectTensor(tensor, mode="E")
+
+    assert tuple(projected.dims) == (2, 2)
+    assert projected.covariant_indices == "01"
+    zero = CF((0, 0, 0, 0), dims=(2, 2))
+    assert l2_error_bbnd(projected, zero, mesh) == pytest.approx(0)
+    assert l2_error_bbnd(manifold.ProjectTensor(scalar, mode="E"), scalar, mesh) == pytest.approx(0)
+
+
+@pytest.mark.parametrize("slot", ["left", "right"])
+@pytest.mark.parametrize("selected_degree", [0, 2], ids=["empty", "positive"])
+def test_point_doubleform_edge_projection(
+    make_unit_square_mesh, rm_euclidean_2d, slot, selected_degree
+):
+    mesh = make_unit_square_mesh(maxh=0.5)
+    manifold = rm_euclidean_2d
+    dx_form = dg.DoubleForm(CF((1, 0)), p=0, q=1, dim=2)
+    dy_form = dg.DoubleForm(CF((0, 1)), p=0, q=1, dim=2)
+    form = dg.Wedge(dx_form, dy_form)
+    if (slot == "left") == (selected_degree == 2):
+        form = form.trans
+
+    projected = manifold.ProjectDoubleForm(form, **{slot: "E"})
+
+    assert isinstance(projected, dg.DoubleForm)
+    assert (projected.degree_left, projected.degree_right) == (
+        form.degree_left, form.degree_right
+    )
+    assert tuple(projected.dims) == (2, 2)
+    assert projected.covariant_indices == "11"
+    components = (0, 1, -1, 0) if selected_degree == 0 else (0, 0, 0, 0)
+    expected = CF(components, dims=(2, 2))
+    assert l2_error_bbnd(projected.coef, expected, mesh) == pytest.approx(0)
+
+
+@pytest.mark.parametrize("project_remaining", [False, True], ids=["contract", "project"])
+def test_point_doubleform_conormal_projection_remains_unavailable(
+    rm_euclidean_2d, project_remaining
+):
+    form = dg.DoubleForm(CF((1, 0)), p=1, q=0, dim=2)
+    conormal = dg.VectorField(CF((1, 0)))
+
+    with pytest.raises(Exception, match="edge tangent projector not available|3D"):
+        rm_euclidean_2d.ProjectDoubleForm(
+            form, left="m", conormal=conormal, project_remaining=project_remaining
+        )
+
+
 def test_double_form_conormal_projection_is_pure_contraction_left():
     mesh = Mesh(unit_cube.GenerateMesh(maxh=0.5))
     dim = 3

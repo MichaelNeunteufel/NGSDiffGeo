@@ -66,9 +66,15 @@ The ``VorB`` argument selects metric data on an intrinsic stratum:
    in every output slot after differentiation.
 
 ``BBND``
-   The edge-tangential metric and inverse. It is available to algebraic
-   operations such as raising, lowering, traces, and inner products, but not to
-   ``CovDerivative``.
+   The edge-tangential metric and inverse in 3D. In 2D, a vertex has zero
+   tangent space. ``G_E`` and ``G_E_inv`` represent its metric and tangential
+   inverse as zero matrices of shape ``(2, 2)`` with variance ``"11"`` and
+   ``"00"``, respectively. Raising, lowering, traces and pairings with a
+   contracted tensor index use the point tangent space, including pairings
+   of opposite variances. The vertex volume factor is one. Scalar products
+   and the Hodge star on a selected degree-zero block use the ordinary
+   zero-dimensional conventions. ``CovDerivative`` supports ``VOL`` and
+   ``BND``.
 
 ``BBBND``
    Only the stored zero-dimensional volume factor is exposed.
@@ -247,13 +253,15 @@ Projection modes
 Projection modes are validated before rank-zero or empty-slot shortcuts.
 ``ProjectTensor`` supports mode zero (identity), one (face tangent), two
 (normal contraction of the first axis, with remaining axes face tangent), and
-three (edge tangent). ``ProjectDoubleForm`` applies modes independently to the
-left and right slots. Its mode two is a pure normal contraction. It additionally
-supports mode four, contraction with a supplied conormal. By default, remaining
+three (edge or vertex tangent). ``ProjectDoubleForm`` applies modes
+independently to the left and right slots. Mode two inserts the normal.
+Mode four inserts a supplied conormal. By default, remaining
 indices in that slot are edge-projected before this contraction, and
-``project_remaining=False`` suppresses that projection. Edge modes require the
-edge projector, conormal mode requires an explicit conormal, and contracting an
-empty slot is an error.
+``project_remaining=False`` suppresses that projection. On a 2D vertex,
+mode ``"E"`` projects every selected tensor index to zero and acts as the
+identity on a selected degree-zero block. Conormal mode on a nonempty
+block requires a 3D edge and an explicit conormal. The public Python wrapper
+returns a formal zero for contraction of an empty block.
 
 Projectors are applied according to variance: covariant and contravariant axes
 use transposed representations of the same geometric map. Projection nodes

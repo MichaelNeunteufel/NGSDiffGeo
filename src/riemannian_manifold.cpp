@@ -396,8 +396,6 @@ namespace ngfem
         vol[BND] = one_cf;
         vol[BBND] = one_cf;
         vol[BBBND] = one_cf;
-        g_E = one_cf;
-        g_E_inv = one_cf;
 
         if (dim == 2)
         {
@@ -410,8 +408,12 @@ namespace ngfem
 
             g_F = g - TensorProduct(g_nv_lower, g_nv_lower);
             g_F_inv = g_inv - TensorProduct(g_nv, g_nv);
-            g_E = one_cf;
-            g_E_inv = one_cf;
+            // A vertex has zero tangent space. Its volume factor is still one.
+            const Array<int> point_matrix_dims{dim, dim};
+            g_E = ZeroCF(point_matrix_dims);
+            g_E_inv = ZeroCF(point_matrix_dims);
+            P_E_g = ZeroCF(point_matrix_dims);
+            P_E_g_T = P_E_g;
 
             // dim 2,2
             auto v_tang_vec = VertexTangentialVectorsCF(2);
@@ -875,6 +877,17 @@ namespace ngfem
             vb, "IP: VorB must be VOL, BND, or BBND");
         const auto &metric = metrics.metric;
         const auto &metric_inv = metrics.inverse;
+        const bool point_stratum = dim == 2 && vb == BBND;
+        auto pairing_matrix = [&](size_t axis) -> shared_ptr<CoefficientFunction>
+        {
+            // One zero factor annihilates the entire point pairing. Keep
+            // direct contractions on the other axes to spare index labels.
+            if (point_stratum && axis != 0)
+                return nullptr;
+            if (cov_ind1[axis] == cov_ind2[axis])
+                return cov_ind1[axis] == '1' ? metric_inv : metric;
+            return point_stratum ? P_E_g : nullptr;
+        };
 
         auto apply_form_scaling = [&](shared_ptr<ScalarFieldCoefficientFunction> result)
         {
@@ -908,9 +921,9 @@ namespace ngfem
             Array<shared_ptr<CoefficientFunction>> metrics;
             Array<int> axes;
             for (size_t axis = 0; axis < cov_ind1.size(); ++axis)
-                if (cov_ind1[axis] == cov_ind2[axis])
+                if (auto matrix = pairing_matrix(axis))
                 {
-                    metrics.Append(cov_ind1[axis] == '1' ? metric_inv : metric);
+                    metrics.Append(std::move(matrix));
                     axes.Append(int(axis));
                 }
             return apply_form_scaling(
@@ -931,12 +944,13 @@ namespace ngfem
         size_t fresh_count = 0;
         for (size_t i = 0; i < cov_ind1.size(); ++i)
         {
-            if (cov_ind1[i] != cov_ind2[i])
+            auto matrix = pairing_matrix(i);
+            if (!matrix)
                 continue;
             char fresh = meta.FreshLabel(fresh_count++);
             signature_c2[i] = fresh;
             metric_signatures += "," + string(1, signature_c1[i]) + string(1, fresh);
-            cfs.Append(cov_ind1[i] == '1' ? metric_inv : metric);
+            cfs.Append(std::move(matrix));
         }
 
         auto result = ScalarFieldCF(
@@ -1430,19 +1444,20 @@ namespace ngfem
 
         shared_ptr<CoefficientFunction> result;
 
-        bool cov1 = m.Covariant(index1);
-        bool cov2 = m.Covariant(index2);
+        const bool cov1 = m.Covariant(index1);
+        const bool mixed = cov1 != m.Covariant(index2);
+        const bool direct_trace = mixed && !(dim == 2 && vb == BBND);
+        const auto &trace_matrix = mixed ? P_E_g : (cov1 ? metric_inv : metric);
 
         if (m.Rank() == 2)
         {
-            auto native_trace = cov1 != cov2
+            auto native_trace = direct_trace
                                     ? SymbolicTraceCF(tf)
-                                    : SymbolicInnerProductCF(
-                                          cov1 ? metric_inv : metric, tf);
+                                    : SymbolicInnerProductCF(trace_matrix, tf);
             return ScalarFieldCF(native_trace, dim);
         }
 
-        if (cov1 != cov2)
+        if (direct_trace)
         {
             std::string sigmod = sig;
             sigmod[index2] = sigmod[index1];
@@ -1462,7 +1477,7 @@ namespace ngfem
             metric_idx.push_back(sig[index1]);
 
             std::string eins = sigmod + "," + metric_idx + "->" + sigout;
-            result = SymbolicEinsumCF(eins, {tf, cov1 ? metric_inv : metric});
+            result = SymbolicEinsumCF(eins, {tf, trace_matrix});
         }
 
         return mout.Rank() ? TensorFieldCF(result, mout.CovString())
@@ -1612,6 +1627,8 @@ namespace ngfem
             throw Exception("ProjectDoubleForm: edge tangent projector not available");
 
         bool needs_conormal = (left_mode == 4 || right_mode == 4);
+        if (needs_conormal && dim == 2)
+            throw Exception("ProjectDoubleForm: conormal mode requires a 3D edge");
         if (needs_conormal && !conormal)
             throw Exception("ProjectDoubleForm: conormal must be provided for mode 'm'");
 
@@ -1956,9 +1973,9 @@ void ExportRiemannianManifold(py::module m)
         .def_property_readonly("G_F_inv", [](shared_ptr<RiemannianManifold> self)
                                { return self->GetMetricFInverse(); }, "return the inverse of the metric tensor g_F")
         .def_property_readonly("G_E", [](shared_ptr<RiemannianManifold> self)
-                               { return self->GetMetricE(); }, "return the metric tensor g_E")
+                               { return self->GetMetricE(); }, "Return the induced metric on the edge or vertex in ambient coordinates.")
         .def_property_readonly("G_E_inv", [](shared_ptr<RiemannianManifold> self)
-                               { return self->GetMetricEInverse(); }, "return the inverse of the metric tensor g_E")
+                               { return self->GetMetricEInverse(); }, "Return the tangential metric inverse on the edge or vertex in ambient coordinates.")
         .def_property_readonly("G_inv", [](shared_ptr<RiemannianManifold> self)
                                { return self->GetMetricInverse(); }, "return the inverse of the metric tensor")
         .def_property_readonly("normal", [](shared_ptr<RiemannianManifold> self)
