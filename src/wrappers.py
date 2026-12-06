@@ -2338,6 +2338,10 @@ class RiemannianManifold(_CPP_RiemannianManifold):
     def CovDerivative(self, tf, vb=None, compile_inner=False):
         """Apply the covariant derivative to a tensor field.
 
+        On ``BBND``, the derivative is zero at 2D vertices. In 3D, it
+        differentiates the intrinsic restriction on each tetrahedron edge.
+        Use ``dx(element_vb=BBND)`` with a metric and field free of proxies.
+
         Use ``compile_inner="graph"`` to opt into NGSolve graph compilation of
         the input used by the gradient and connection terms.
         """

@@ -261,15 +261,15 @@ namespace ngfem
 
             if (!tf)
                 throw Exception(string(name) + ": input must be non-null");
-            if (vb != VOL && vb != BND)
-                throw Exception(string(name) + ": only implemented for vb=VOL and vb=BND.");
+            if (vb != VOL && vb != BND && !(vb == BBND && M.Dimension() == 2))
+                throw Exception(string(name) + ": supported on VOL, BND, and BBND vertices in 2D");
             if (tf->DimensionOfSpace() != M.Dimension())
                 throw Exception(string(name) + ": double-form dimension does not match manifold dimension");
 
             int p = tf->LeftDegree();
             int q = tf->RightDegree();
             int dim = M.Dimension();
-            int surface_dim = (vb == BND) ? dim - 1 : dim;
+            int intrinsic_dim = dim - int(vb);
 
             if (slot != 0 && slot != 1)
                 throw Exception(string(name) + ": slot must be 0/1 or 'left'/'right'");
@@ -286,9 +286,9 @@ namespace ngfem
 
             if (op == CovOp::Exterior)
             {
-                if (slot == 0 && p + 1 > surface_dim)
+                if (slot == 0 && p + 1 > intrinsic_dim)
                     return ZeroDoubleForm(p + 1, q, dim);
-                if (slot == 1 && q + 1 > surface_dim)
+                if (slot == 1 && q + 1 > intrinsic_dim)
                     return ZeroDoubleForm(p, q + 1, dim);
 
                 int total = p + q + 1;
@@ -1105,8 +1105,58 @@ namespace ngfem
     shared_ptr<TensorFieldCoefficientFunction> RiemannianManifold::CovDerivative(shared_ptr<TensorFieldCoefficientFunction> c1, VorB vb, bool compile_inner) const
     {
         ValidateTensorInput(c1, dim, "CovDerivative");
-        if (vb != VOL && vb != BND)
-            throw Exception("CovDerivative: only implemented for vb=VOL and vb=BND.");
+        ValidateMetricVorB(vb, "CovDerivative");
+        if (vb == BBND)
+        {
+            const auto &meta = c1->Meta();
+            if (dim == 2)
+            {
+                // The derivative has a covariant slot in the zero tangent space.
+                Array<int> shape{dim};
+                shape += c1->Dimensions();
+                auto zero = ZeroCF(shape);
+                if (meta.Rank() == 0)
+                    return OneFormCF(zero);
+                return TensorFieldCF(zero, meta.Prepended(true));
+            }
+
+            bool has_proxy = has_trial;
+            TraverseSemanticDAG(c1, [&](const CoefficientFunction &node)
+                                { has_proxy |= dynamic_cast<const ProxyFunction *>(&node) != nullptr; });
+            if (has_proxy)
+                throw Exception("CovDerivative(BBND): trial and test proxies are not supported");
+
+            auto tangent = TangentialVectorCF(dim, true);
+            auto unit = VectorFieldCF(tangent / sqrt(InnerProduct(g * tangent, tangent)));
+            auto unit_covector = Lower(unit);
+            const auto signature = c1->GetSignature();
+            const auto variance = c1->GetCovariantIndices();
+            shared_ptr<CoefficientFunction> component = c1;
+            if (meta.Rank())
+            {
+                string contraction = signature;
+                Array<shared_ptr<CoefficientFunction>> operands{c1};
+                for (size_t i = 0; i < variance.size(); ++i)
+                {
+                    contraction += ',';
+                    contraction += signature[i];
+                    operands.Append(variance[i] == '1' ? unit : unit_covector);
+                }
+                component = SymbolicEinsumCF(contraction + "->", operands);
+            }
+            if (compile_inner)
+                component = Compile(component, false, 0);
+
+            // In one dimension the metric unit frame is parallel. Only the
+            // scalar component of the restricted tensor needs differentiation.
+            auto gradient = coefficient_grad_internal::TetrahedronEdgeGradient(component);
+            auto along_edge = InnerProduct(gradient, unit);
+            shared_ptr<TensorFieldCoefficientFunction> derivative =
+                OneFormCF(ScaleCoefficientCF(unit_covector, along_edge));
+            for (char axis : variance)
+                derivative = TensorProduct(derivative, axis == '1' ? unit_covector : unit);
+            return derivative;
+        }
         EnsureCurvature();
 
         shared_ptr<TensorFieldCoefficientFunction> result;
@@ -1221,6 +1271,8 @@ namespace ngfem
         ValidateTensorInput(c1, dim, "CovDivergence");
         if (c1->Dimensions().Size() == 0)
             throw Exception("CovDivergence: TensorField must have at least one index");
+        if (vb == BBND && dim == 3)
+            throw Exception("CovDivergence: supported on VOL, BND, and BBND vertices in 2D");
 
         return this->Trace(this->CovDerivative(c1, vb), 0, 1, vb);
     }
@@ -1240,6 +1292,8 @@ namespace ngfem
             throw Exception("CovDivergence: left slot degree is zero");
         if (slot == 1 && q == 0)
             throw Exception("CovDivergence: right slot degree is zero");
+        if (vb == BBND && dim == 3)
+            throw Exception("CovDivergence: supported on VOL, BND, and BBND vertices in 2D");
 
         auto cov = CovDerivative(static_pointer_cast<TensorFieldCoefficientFunction>(c1), vb);
         size_t trace_idx = (slot == 0) ? 1 : size_t(p + 1);
@@ -2084,7 +2138,11 @@ void ExportRiemannianManifold(py::module m)
         .def("Cross", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf1, shared_ptr<TensorFieldCoefficientFunction> tf2)
              { return self->Cross(tf1, tf2); }, "Cross product in 3D of two vector fields, 1-forms, or both mixed. Returns the resulting vector-field.", py::arg("tf1"), py::arg("tf2"))
         .def("CovDerivative", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf, VorB vb, bool compile_inner)
-             { return self->CovDerivative(tf, vb, compile_inner); }, "Covariant derivative of a TensorField on VOL or BND. compile_inner uses graph compilation on the unwrapped coefficient. Use the default for later wrapper-targeted transformations.", py::arg("tf"), py::arg("vb") = VOL, py::arg("compile_inner") = false)
+             { return self->CovDerivative(tf, vb, compile_inner); },
+             "Covariant derivative of a TensorField. BBND gives a shaped zero on 2D vertices "
+             "and differentiates the intrinsic restriction on proxy-free tetrahedral element edges. "
+             "compile_inner uses graph compilation on the unwrapped coefficient.",
+             py::arg("tf"), py::arg("vb") = VOL, py::arg("compile_inner") = false)
         .def("CovDeriv", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf, VorB vb, bool compile_inner)
              { return self->CovDerivative(tf, vb, compile_inner); }, "Deprecated alias for CovDerivative.", py::arg("tf"), py::arg("vb") = VOL, py::arg("compile_inner") = false)
         .def("CovHessian", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf)

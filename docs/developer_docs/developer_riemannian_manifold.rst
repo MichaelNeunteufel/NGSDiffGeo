@@ -75,8 +75,8 @@ The ``VorB`` argument selects metric data on an intrinsic stratum:
    contracted tensor index use the point tangent space, including pairings
    of opposite variances. The vertex volume factor is one. Scalar products
    and the Hodge star on a selected degree-zero block use the ordinary
-   zero-dimensional conventions. ``CovDerivative`` supports ``VOL`` and
-   ``BND``.
+   zero-dimensional conventions. The covariant derivative at a vertex is
+   zero with a prepended covariant axis.
 
 ``BBBND``
    Only the stored zero-dimensional volume factor is exposed.
@@ -183,33 +183,55 @@ still return a fresh zero.
 Covariant differential operators
 --------------------------------
 
-``CovDerivative`` prepends a covariant derivative axis. It differentiates the
-semantic input before adding one Christoffel term per component axis: a minus
-term for a covariant axis and a plus term for a contravariant axis. A
-zero-valued wrapper must take this same path. ``IsZeroCF`` is not sufficient to
-prove independence from future differentiation or replacement targets.
+``CovDerivative`` prepends a covariant derivative axis. On ``VOL`` and
+``BND`` it differentiates the semantic input before adding one Christoffel
+term per component axis. The term has a minus sign for a covariant axis and
+plus for a contravariant axis. A zero-valued wrapper takes the same path.
+``IsZeroCF`` alone does not establish independence from later
+``Diff`` or ``Replace`` targets.
 
 ``CovDerivative`` and ``CovHessian`` are the canonical public Python names.
 ``CovDeriv`` and ``CovHesse`` remain compatibility aliases and issue
 ``DeprecationWarning``. Existing scripts continue to run, while new code and
 maintained examples should use the canonical spellings.
 
-Only ``VOL`` and ``BND`` derivatives are supported. Boundary output is
-projected after all derivative and connection terms are assembled. Composite
-operators such as covariant Hessian, divergence, curl, ``inc``, ``ein``,
-Laplacian, symmetric derivative, rotation, and the Lichnerowicz Laplacian reuse
-these checked primitives and retain their intermediate semantic graphs.
+For ``vb=BND``, all output axes are projected after the derivative and
+connection terms are assembled. Composite operators reuse the checked
+primitives and retain their intermediate semantic graphs.
+
+In 3D, ``CovDerivative(..., vb=BBND)`` differentiates on each tetrahedral
+parent element's edge rule, as used by ``dx(element_vb=BBND)``. Let
+:math:`e` be the metric unit tangent and :math:`\theta=g(e,\cdot)` its dual.
+Restrict the tensor to the edge by contracting each covariant axis with
+:math:`e` and each contravariant axis with :math:`\theta`. This gives the
+scalar component :math:`a` of the restricted tensor. The intrinsic connection
+makes the unit frame parallel, so the derivative has component :math:`e(a)`
+in the same frame and a first covariant axis :math:`\theta`. Reversing the
+edge orientation leaves the resulting tensor invariant.
+
+The fourth-order stencil differentiates :math:`a` along the mapped reference
+edge. Near endpoints it uses one-sided differences so that every sample
+remains on the same edge. The edge rule requires a proxy-free metric and input
+field on the parent tetrahedron. NGSolve retries with scalar evaluation when
+an integrator requests SIMD. Ordinary evaluation and ``compile_inner="graph"``
+are supported. Native code generation with ``realcompile=True`` is unavailable
+for the consistent tangent. The three-dimensional edge operation is exposed
+through ``CovDerivative``. ``CovDiv``, ``d_cov``, and ``delta_cov`` also accept
+``BBND`` in 2D and use the zero tangent space at a vertex, with the usual
+double-form degree conventions.
 
 The Python options ``compile_inner=False`` and ``compile_inner=None`` preserve
 the original semantic input throughout the derivative graph.
 ``compile_inner="graph"`` selects NGSolve graph compilation
 (``realcompile=False``, ``maxderiv=0``) and maps to the C++ flag
-``compile_inner=true``. The gradient and connection terms share one compiled
-graph of the unwrapped coefficient. Use the default when later ``Replace`` or
-``Diff`` calls must target the original tensor wrapper. Graph mode rejects
-inputs containing trial or test proxies to preserve NGSolve proxy assembly
-semantics. Passing ``compile_inner=True`` to the public Python methods
-raises ``ValueError``.
+``compile_inner=true``. On ``VOL`` and ``BND`` the gradient and connection
+terms share one compiled graph of the unwrapped coefficient. On a 3D
+``BBND`` edge the stencil evaluates the compiled scalar component.
+Use the default when later ``Replace`` or ``Diff`` calls must target the
+original tensor wrapper. Graph mode rejects inputs containing trial or test
+proxies on ``VOL`` and ``BND`` to preserve NGSolve proxy assembly semantics.
+At a 2D ``BBND`` vertex the derivative returns a shaped zero directly.
+Passing ``compile_inner=True`` to the public Python methods raises ``ValueError``.
 
 ``CovCurl`` accepts a vector field, a one-form, or a covariant rank-two
 tensor. It lowers vector inputs before taking the curl. In 2D the output is

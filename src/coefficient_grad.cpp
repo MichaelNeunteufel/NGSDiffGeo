@@ -2,6 +2,7 @@
 #include "tensor_fields.hpp"
 #include "symbolic_expression.hpp"
 #include <core/register_archive.hpp>
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <map>
@@ -375,6 +376,175 @@ namespace ngfem
         case 1: return make_shared<GradCoefficientFunction<1>>(cf, surface);
         case 2: return make_shared<GradCoefficientFunction<2>>(cf, surface);
         default: return make_shared<GradCoefficientFunction<3>>(cf, surface);
+        }
+    }
+
+    namespace coefficient_grad_internal
+    {
+        class TetrahedronEdgeGradientCF
+            : public T_CoefficientFunction<TetrahedronEdgeGradientCF, CoefficientFunctionNoDerivative>
+        {
+            using BASE = T_CoefficientFunction<TetrahedronEdgeGradientCF, CoefficientFunctionNoDerivative>;
+            shared_ptr<CoefficientFunction> scalar;
+
+            static bool IsComplexScalar(const shared_ptr<CoefficientFunction> &value)
+            {
+                if (!value || value->Dimensions().Size() != 0)
+                    throw Exception("CovDerivative(BBND): expected a scalar edge component");
+                const auto proxies = GetProxyInfo(value);
+                if (proxies.has_trial || proxies.has_test)
+                    throw Exception("CovDerivative(BBND): trial and test proxies are not supported");
+                return value->IsComplex();
+            }
+
+            template <typename T, ORDERING ORD>
+            void EvaluateEdge(const BaseMappedIntegrationRule &bmir,
+                              BareSliceMatrix<T, ORD> values) const
+            {
+                const auto &trafo = bmir.GetTransformation();
+                if (bmir.DimSpace() != 3 || bmir.DimElement() != 3 ||
+                    trafo.GetElementType() != ET_TET || bmir.IsComplex())
+                    throw Exception("CovDerivative(BBND): expected a real tetrahedral element edge rule");
+
+                const auto &mir = static_cast<const MappedIntegrationRule<3, 3> &>(bmir);
+                auto &lh = TLHeap();
+                HeapReset reset(lh);
+                const auto edges = ElementTopology::GetEdges(ET_TET);
+                const auto vertices = ElementTopology::GetVertices<3>(ET_TET);
+                constexpr double step = GradCoefficientFunction<3>::eps();
+                constexpr size_t stencil_size = 5;
+                IntegrationRule stencil(stencil_size * mir.Size(), lh);
+                FlatVector<Vec<3>> tangential_inverse(mir.Size(), lh);
+                FlatVector<int> side(mir.Size(), lh);
+
+                for (size_t i = 0; i < mir.Size(); ++i)
+                {
+                    const auto &point = mir[i].IP();
+                    const int edge = point.FacetNr();
+                    if (point.VB() != BBND || edge < 0 || size_t(edge) >= edges.Size())
+                        throw Exception("CovDerivative(BBND): use dx(element_vb=BBND) on tetrahedral elements");
+
+                    const Vec<3> origin = vertices(edges[edge][0]);
+                    const Vec<3> direction = vertices(edges[edge][1]) - origin;
+                    const Vec<3> offset = point.Point() - origin;
+                    const double s = std::clamp(InnerProduct(offset, direction) /
+                                                    InnerProduct(direction, direction),
+                                                0.0, 1.0);
+                    const Vec<3> tangent = mir[i].GetJacobian() * direction;
+                    tangential_inverse(i) = (1.0 / InnerProduct(tangent, tangent)) * tangent;
+
+                    // At endpoints use a fourth-order one-sided stencil.
+                    side(i) = s < 2 * step ? 1 : (s > 1 - 2 * step ? -1 : 0);
+                    for (size_t j = 0; j < stencil_size; ++j)
+                    {
+                        const int delta = side(i) ? side(i) * int(j) : int(j) - 2;
+                        auto &sample = stencil[stencil_size * i + j];
+                        sample = point;
+                        sample.Point() = origin + (s + delta * step) * direction;
+                    }
+                }
+
+                MappedIntegrationRule<3, 3> mapped(stencil, trafo, lh);
+                FlatMatrix<T, ORD> samples(1, stencil.Size(), lh);
+                {
+                    auto reset_userdata = trafo.PushUserData();
+                    scalar->Evaluate(mapped, samples);
+                }
+                for (size_t i = 0; i < mir.Size(); ++i)
+                {
+                    const size_t j = stencil_size * i;
+                    T derivative;
+                    if (side(i))
+                    {
+                        const T base = samples(0, j);
+                        derivative = double(side(i)) *
+                            (48.0 * (samples(0, j + 1) - base) -
+                             36.0 * (samples(0, j + 2) - base) +
+                             16.0 * (samples(0, j + 3) - base) -
+                              3.0 * (samples(0, j + 4) - base));
+                    }
+                    else
+                        derivative = 8.0 * (samples(0, j + 3) - samples(0, j + 1)) -
+                                     (samples(0, j + 4) - samples(0, j));
+                    derivative /= 12 * step;
+                    for (int axis = 0; axis < 3; ++axis)
+                        values(axis, i) = derivative * tangential_inverse(i)(axis);
+                }
+            }
+
+        public:
+            explicit TetrahedronEdgeGradientCF(shared_ptr<CoefficientFunction> value)
+                : BASE(3, IsComplexScalar(value)), scalar(std::move(value))
+            {
+                SetDimensions(Array<int>{3});
+            }
+
+            string GetDescription() const override { return "TetrahedronEdgeGradientCF"; }
+            auto GetCArgs() const { return tuple{scalar}; }
+            Array<shared_ptr<CoefficientFunction>> InputCoefficientFunctions() const override
+            {
+                return {scalar};
+            }
+            bool UsesInputValues() const override { return false; }
+            bool RestrictsDefinition() const override { return scalar->DefinitionRestricted(); }
+            bool LocallyDefinedOn(const ElementTransformation &trafo) const override
+            {
+                return scalar->DefinedOn(trafo);
+            }
+            bool DefinedOn(const ElementTransformation &trafo) override
+            {
+                return LocallyDefinedOn(trafo);
+            }
+
+            shared_ptr<CoefficientFunction> Transform(T_Transform &transformation) const override
+            {
+                auto self = std::const_pointer_cast<CoefficientFunction>(shared_from_this());
+                if (transformation.cache.count(self))
+                    return transformation.cache[self];
+                if (transformation.replace.count(self))
+                    return transformation.replace[self];
+                auto transformed = TetrahedronEdgeGradient(scalar->Transform(transformation));
+                return transformation.cache[self] = transformed;
+            }
+
+            shared_ptr<CoefficientFunction> Diff(const CoefficientFunction *var,
+                                                 shared_ptr<CoefficientFunction> dir) const override
+            {
+                if (this == var)
+                    return dir;
+                return TetrahedronEdgeGradient(scalar->Diff(var, std::move(dir)));
+            }
+
+            using BASE::Evaluate;
+            template <typename MIR, typename T, ORDERING ORD>
+            void T_Evaluate(const MIR &mir, BareSliceMatrix<T, ORD> values) const
+            {
+                if constexpr (std::is_same_v<MIR, SIMD_BaseMappedIntegrationRule>)
+                    throw ExceptionNOSIMD("CovDerivative(BBND) uses a scalar edge stencil");
+                else if constexpr (std::is_same_v<T, double> || std::is_same_v<T, Complex>)
+                    EvaluateEdge(mir, values);
+                // The input is proxy-free. Assembly may still differentiate
+                // other factors in the integrand with respect to its proxies.
+                else if constexpr (ORD == ColMajor)
+                    CoefficientFunctionNoDerivative::Evaluate(mir, Trans(values));
+                else
+                    CoefficientFunctionNoDerivative::Evaluate(mir, values);
+            }
+
+            template <typename MIR, typename T, ORDERING ORD>
+            void T_Evaluate(const MIR &mir, FlatArray<BareSliceMatrix<T, ORD>>,
+                            BareSliceMatrix<T, ORD> values) const
+            {
+                T_Evaluate(mir, values);
+            }
+        };
+
+        static ngcore::RegisterClassForArchive<TetrahedronEdgeGradientCF, CoefficientFunction>
+            reg_tetrahedron_edge_gradient;
+
+        shared_ptr<CoefficientFunction> TetrahedronEdgeGradient(shared_ptr<CoefficientFunction> scalar)
+        {
+            return make_shared<TetrahedronEdgeGradientCF>(std::move(scalar));
         }
     }
 

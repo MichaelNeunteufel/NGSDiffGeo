@@ -1,22 +1,34 @@
+from math import asinh
+
 import pytest
 
 import ngsdiffgeo as dg
+from netgen.meshing import Element3D, MeshPoint
+from netgen.meshing import Mesh as NetgenMesh
+from netgen.meshing import Pnt as NetgenPoint
 from netgen.occ import Box, OCCGeometry, Pnt, Y, Z, unit_cube, unit_square
 from ngsolve import (
     BBND,
     BND,
+    BilinearForm,
     CF,
     CoefficientFunction,
     Cof,
     Det,
+    ET,
     GridFunction,
     HCurlCurl,
+    IfPos,
     Id,
     InnerProduct,
     Integrate,
+    IntegrationRule,
     Inv,
     Mesh,
+    NumberSpace,
     OuterProduct,
+    SymbolicBFI,
+    VectorH1,
     VOL,
     ZeroCF,
     dx,
@@ -309,6 +321,196 @@ def test_point_measure_and_normalized_scalar_pairing(make_unit_square_mesh):
     assert isinstance(product, dg.ScalarField)
     assert Integrate(product * density, mesh, definedon=points) == pytest.approx(24)
     assert Integrate(manifold.star(left, vb=BBND), mesh, definedon=points) == pytest.approx(8)
+
+
+def _curved_tetrahedron_edge_mesh(reverse_numbering=False, *, kappa=0.5):
+    coordinates = ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 0, -1))
+    numbering = (1, 0, 2, 3, 4) if reverse_numbering else (0, 1, 2, 3, 4)
+    netgen_mesh = NetgenMesh(dim=3)
+    vertices = {
+        index: netgen_mesh.Add(MeshPoint(NetgenPoint(*coordinates[index])))
+        for index in numbering
+    }
+    for tetrahedron in ((0, 1, 2, 3), (0, 2, 1, 4)):
+        netgen_mesh.Add(Element3D(1, [vertices[index] for index in tetrahedron]))
+    mesh = Mesh(netgen_mesh)
+    height = kappa * x**2 / 2
+    if kappa:
+        deformation = GridFunction(VectorH1(mesh, order=2))
+        deformation.Set(CF((0, height, 0)))
+        mesh.SetDeformation(deformation)
+    on_edge = IfPos(1e-12 - (y - height)**2 - z**2, 1, 0)
+    return mesh, kappa, on_edge
+
+
+@pytest.mark.parametrize(
+    "reverse_numbering", [False, True], ids=["ascending-ids", "descending-ids"]
+)
+def test_intrinsic_covariant_derivative_on_curved_edge(reverse_numbering):
+    mesh, kappa, on_edge = _curved_tetrahedron_edge_mesh(reverse_numbering)
+    measure = dx(element_vb=BBND, bonus_intorder=8)
+
+    def edge_integrals(value):
+        return tuple(Integrate(value * on_edge * measure, mesh, element_wise=True))
+
+    length = (sqrt(1 + kappa**2) + asinh(kappa) / kappa) / 2
+    assert edge_integrals(CF(1)) == pytest.approx((length, length), abs=1e-12)
+    tangent = CF((1, kappa * x, 0))
+    euclidean_unit_tangent = tangent / sqrt(InnerProduct(tangent, tangent))
+    sign = -1 if reverse_numbering else 1
+    native_tangent = specialcf.tangential(3, consistent=True)
+    tangent_error = native_tangent - sign * euclidean_unit_tangent
+    assert edge_integrals(InnerProduct(tangent_error, tangent_error)) == pytest.approx(
+        (0, 0), abs=1e-20
+    )
+
+    stretch = 1 + x / 4
+    metric = CF((stretch**2, 0, 0, 0, 1, 0, 0, 0, 1), dims=(3, 3))
+    manifold = dg.RiemannianManifold(metric)
+    tangent_lowered = metric * tangent
+    line_metric = InnerProduct(tangent_lowered, tangent)
+    edge_one_form = tangent_lowered / line_metric
+    scalar = dg.ScalarField(x**2 / 2, dim=3)
+    dy = dg.OneForm((0, 1, 0))
+    zero_restriction = dg.OneForm((-kappa * x, 1, 0))
+
+    # The pullback of dy is kappa*x dx. Its covariant derivative in
+    # the edge coordinate has coefficient kappa*stretch/line_metric.
+    dy_derivative = (
+        kappa * stretch / line_metric * OuterProduct(edge_one_form, edge_one_form)
+    )
+    tangent_field = dg.VectorField(x * tangent)
+    edge_connection = (stretch / 4 + kappa**2 * x) / line_metric
+    tangent_derivative = (1 + x * edge_connection) * OuterProduct(edge_one_form, tangent)
+    for field, variance, shape, expected in (
+        (scalar, "1", (3,), x * edge_one_form),
+        (dy, "11", (3, 3), dy_derivative),
+        (zero_restriction, "11", (3, 3), ZeroCF((3, 3))),
+        (tangent_field, "10", (3, 3), tangent_derivative),
+    ):
+        result = manifold.CovDerivative(field, vb=BBND)
+        compiled = manifold.CovDerivative(field, vb=BBND, compile_inner="graph")
+        assert result.covariant_indices == variance
+        assert tuple(result.dims) == shape
+        for expression in (result.coef, result.Compile(), compiled.coef):
+            error = expression - expected
+            assert edge_integrals(InnerProduct(error, error)) == pytest.approx(
+                (0, 0), abs=1e-14
+            )
+
+
+@pytest.mark.parametrize(
+    "curved",
+    [True, False],
+    ids=["field-domain-curved-edge", "metric-domain-affine-edge"],
+)
+def test_intrinsic_covariant_derivative_samples_on_the_edge(curved):
+    mesh, kappa, on_edge = _curved_tetrahedron_edge_mesh(kappa=0.5 if curved else 0)
+    epsilon = 1e-6
+    if curved:
+        # The scalar restricts to x + sqrt(epsilon). Its edge differential
+        # is represented by the metric dual of the coordinate tangent.
+        parent_y = y - kappa * x**2 / 2
+        field = dg.ScalarField(x + sqrt(epsilon + parent_y), dim=3)
+        metric = Id(3)
+        tangent = CF((1, kappa * x, 0))
+        expected = tangent / InnerProduct(tangent, tangent)
+    else:
+        # The parent has y >= 0. Its edge metric is the constant epsilon,
+        # so the constant tangent vector has zero intrinsic derivative.
+        metric = CF((epsilon + y, 0, 0, 0, 1, 0, 0, 0, 1), dims=(3, 3))
+        field = dg.VectorField(CF((1, 0, 0)))
+        expected = ZeroCF((3, 3))
+
+    manifold = dg.RiemannianManifold(metric)
+    difference = manifold.CovDerivative(field, vb=BBND).coef - expected
+    measure = dx(element_vb=BBND, bonus_intorder=8)
+    errors = tuple(
+        Integrate(
+            InnerProduct(difference, difference) * on_edge * measure,
+            mesh,
+            element_wise=True,
+        )
+    )
+    assert errors == pytest.approx((0, 0), abs=1e-14)
+
+
+def test_intrinsic_covariant_derivative_stays_on_segment_at_edge_endpoints():
+    mesh, _, _ = _curved_tetrahedron_edge_mesh(kappa=0)
+    manifold = dg.RiemannianManifold(Id(3))
+    # The field is x on the unit segment and undefined past either endpoint
+    # by more than the margin, which is smaller than the stencil step.
+    margin = 1e-7
+    gate = IfPos(x + margin, IfPos(1 + margin - x, 1, -1), -1)
+    field = dg.ScalarField(x * sqrt(gate), dim=3)
+    derivative = manifold.CovDerivative(field, vb=BBND).coef[0]
+
+    space = NumberSpace(mesh)
+    trial, test = space.TnT()
+    tangent = specialcf.tangential(3, consistent=True)
+    # Use the local edge direction to distinguish edges at shared endpoints.
+    # The factor 1+x checks that assembly uses the prescribed sample point.
+    integrand = IfPos(tangent[0]**2 - 0.9, (1 + x) * derivative, 0)
+    for parameter in (0, 0.000199, 0.000201, 1 - 0.000201, 1 - 0.000199, 1):
+        rule = IntegrationRule([(parameter,)], [1.0])
+        integrator = SymbolicBFI(
+            integrand * trial * test, element_vb=BBND, simd_evaluate=False
+        )
+        integrator.SetIntegrationRule(ET.SEGM, rule)
+        form = BilinearForm(space)
+        form += integrator
+        form.Assemble()
+
+        # Both incidences map the segment parameter to x=1-parameter.
+        assert form.mat.AsVector()[0] == pytest.approx(
+            2 * (2 - parameter), rel=0, abs=1e-10
+        )
+
+
+@pytest.mark.parametrize("nonlinear", [False, True], ids=["linear", "linearization"])
+def test_intrinsic_covariant_derivative_edge_assembly_falls_back_to_scalar(nonlinear):
+    mesh, kappa, on_edge = _curved_tetrahedron_edge_mesh()
+    manifold = dg.RiemannianManifold(Id(3))
+    derivative = manifold.CovDerivative(dg.OneForm((0, 1, 0)), vb=BBND)
+    tangent = CF((1, kappa * x, 0))
+    unit_tangent = tangent / sqrt(InnerProduct(tangent, tangent))
+    integrand = InnerProduct(derivative.coef * unit_tangent, unit_tangent)
+    space = NumberSpace(mesh)
+    trial, test = space.TnT()
+    integrand = integrand * on_edge * trial * test
+    if nonlinear:
+        integrand *= trial
+    integrator = SymbolicBFI(
+        integrand, element_vb=BBND, simd_evaluate=True, bonus_intorder=12
+    )
+    form = BilinearForm(space)
+    form += integrator
+
+    assert integrator.simd_evaluate
+    if nonlinear:
+        state = GridFunction(space)
+        state.vec[:] = 0.5
+        form.AssembleLinearization(state.vec)
+    else:
+        form.Assemble()
+
+    assert not integrator.simd_evaluate
+    # Each incidence contributes int_0^1 kappa/(1+(kappa*x)^2)^(3/2) dx.
+    assert form.mat.AsVector()[0] == pytest.approx(
+        2 * kappa / sqrt(1 + kappa**2), rel=0, abs=1e-9
+    )
+
+
+@pytest.mark.parametrize("proxy_in_metric", [False, True], ids=["field", "metric"])
+def test_intrinsic_covariant_derivative_rejects_proxies_on_edge(proxy_in_metric):
+    mesh, _, _ = _curved_tetrahedron_edge_mesh()
+    trial = NumberSpace(mesh).TrialFunction()
+    metric = (1 + trial) * Id(3) if proxy_in_metric else Id(3)
+    manifold = dg.RiemannianManifold(metric)
+    field = dg.ScalarField(x if proxy_in_metric else x + trial, dim=3)
+
+    with pytest.raises(Exception, match="trial and test proxies are not supported"):
+        manifold.CovDerivative(field, vb=BBND)
 
 
 def test_normal_sign_flips_boundary_normal():

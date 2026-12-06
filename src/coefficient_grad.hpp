@@ -40,6 +40,11 @@ namespace ngfem
 
     namespace coefficient_grad_internal
     {
+        // Euclidean tangential gradient of a scalar restricted to a parent
+        // tetrahedron edge, with all stencil points on that same edge.
+        std::shared_ptr<CoefficientFunction> TetrahedronEdgeGradient(
+            std::shared_ptr<CoefficientFunction> scalar);
+
         // Return a guarded exact coordinate derivative of order 1 or 2,
         // or nullptr when the coefficient graph cannot be differentiated exactly.
         std::shared_ptr<CoefficientFunction> TryExactCoordinateDerivative(

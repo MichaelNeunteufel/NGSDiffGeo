@@ -1,6 +1,6 @@
 import pytest
 from netgen.occ import unit_square
-from ngsolve import BND, CF, Id, Mesh, VOL, x, y
+from ngsolve import BBND, BND, CF, Id, InnerProduct, Integrate, Mesh, VOL, x, y
 
 import ngsdiffgeo as dg
 from tests._helpers import l2_error, l2_norm, l2_norm_bnd
@@ -238,6 +238,87 @@ def test_mixed_covariant_commutator_acts_on_both_blocks(curved, make_unit_cube_m
     assert mixed_phi.coef[0, 1, 1, 2](point) == pytest.approx(expected, rel=0, abs=1e-10)
     assert mixed_phi.coef[1, 2, 0, 1](point) == pytest.approx(-expected, rel=0, abs=1e-10)
     assert mixed_beta.coef[0, 1, 2, 0, 2](point) == pytest.approx(-expected, rel=0, abs=1e-10)
+
+
+@pytest.mark.parametrize("rank", [0, 2], ids=["scalar", "mixed-tensor"])
+def test_covariant_derivative_at_2d_vertices(rank, make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    vertices = mesh.BBoundaries(".*")
+    manifold = dg.RiemannianManifold(Id(2))
+    if rank == 0:
+        field = dg.ScalarField(x + 2 * y, dim=2)
+        variance = "1"
+    else:
+        field = dg.TensorField(CF((x, y, x + y, x - y), dims=(2, 2)), "01")
+        variance = "101"
+
+    assert Integrate(CF(1), mesh, definedon=vertices) == pytest.approx(4)
+    derivative = manifold.CovDerivative(field, vb=BBND)
+
+    assert isinstance(derivative, dg.OneForm if rank == 0 else dg.TensorField)
+    assert derivative.covariant_indices == variance
+    assert tuple(derivative.dims) == (2,) * (rank + 1)
+    squared_norm = InnerProduct(derivative.coef, derivative.coef)
+    assert Integrate(squared_norm, mesh, definedon=vertices) == pytest.approx(0)
+
+
+@pytest.mark.parametrize(
+    "slot, degrees", [("left", (1, 0)), ("right", (0, 1))]
+)
+def test_exterior_covariant_derivative_at_2d_vertices(
+    slot, degrees, make_unit_square_mesh
+):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    vertices = mesh.BBoundaries(".*")
+    manifold = dg.RiemannianManifold(Id(2))
+    field = dg.ScalarField(x + 2 * y, dim=2)
+
+    derivative = manifold.d_cov(field, slot=slot, vb=BBND)
+
+    assert isinstance(derivative, dg.DoubleForm)
+    assert (derivative.degree_left, derivative.degree_right) == degrees
+    assert tuple(derivative.dims) == (2,)
+    squared_norm = InnerProduct(derivative.coef, derivative.coef)
+    assert Integrate(squared_norm, mesh, definedon=vertices) == pytest.approx(0)
+
+
+@pytest.mark.parametrize(
+    "slot, degrees, underflow",
+    [("left", (1, 0), (-1, 0)), ("right", (0, 1), (0, -1))],
+)
+def test_covariant_codifferential_at_2d_vertices(
+    slot, degrees, underflow, make_unit_square_mesh
+):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    vertices = mesh.BBoundaries(".*")
+    manifold = dg.RiemannianManifold(Id(2))
+    scalar = dg.DoubleForm(dg.ScalarField(x + 2 * y, dim=2), p=0, q=0, dim=2)
+    one_form = dg.DoubleForm(dg.OneForm((x, 2 * y)), p=degrees[0], q=degrees[1], dim=2)
+
+    formal = manifold.delta_cov(scalar, slot=slot, vb=BBND)
+    assert isinstance(formal, dg.FormalZeroDoubleForm)
+    assert (formal.degree_left, formal.degree_right) == underflow
+
+    result = manifold.delta_cov(one_form, slot=slot, vb=BBND)
+    assert isinstance(result, dg.DoubleForm)
+    assert (result.degree_left, result.degree_right) == (0, 0)
+    assert tuple(result.dims) == ()
+    assert Integrate(result.coef**2, mesh, definedon=vertices) == pytest.approx(0)
+
+    divergence = manifold.CovDiv(one_form, slot=slot, vb=BBND)
+    assert (divergence.degree_left, divergence.degree_right) == (0, 0)
+    assert Integrate(divergence.coef**2, mesh, definedon=vertices) == pytest.approx(0)
+
+
+def test_covariant_divergence_of_vector_at_2d_vertices(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    vertices = mesh.BBoundaries(".*")
+    manifold = dg.RiemannianManifold(Id(2))
+
+    divergence = manifold.CovDiv(dg.VectorField((x, y)), vb=BBND)
+
+    assert isinstance(divergence, dg.ScalarField)
+    assert Integrate(divergence.coef**2, mesh, definedon=vertices) == pytest.approx(0)
 
 
 if __name__ == "__main__":
