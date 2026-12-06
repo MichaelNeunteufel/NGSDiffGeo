@@ -1,6 +1,12 @@
 // Implementation fragment included only by ../kforms.cpp.
 // Semantic wrapper construction, factories, and archive ownership.
 
+namespace kforms_internal
+{
+    static shared_ptr<CoefficientFunction> TryHDivFluxTwoForm(
+        const shared_ptr<CoefficientFunction> &cf, int dim);
+}
+
 namespace
 {
 
@@ -207,6 +213,8 @@ shared_ptr<OneFormCoefficientFunction> OneFormCF(shared_ptr<CoefficientFunction>
 shared_ptr<TwoFormCoefficientFunction> TwoFormCF(shared_ptr<CoefficientFunction> cf, int dim)
 {
     cf = RequireNonNull(std::move(cf), "TwoFormCF");
+    if (auto flux = kforms_internal::TryHDivFluxTwoForm(cf, dim))
+        cf = std::move(flux);
     return WrapSpecializedKForm<TwoFormCoefficientFunction>(cf, 2, dim, "TwoFormCF");
 }
 

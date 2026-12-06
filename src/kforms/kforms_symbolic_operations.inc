@@ -204,6 +204,8 @@ namespace kforms_internal
             };
             if (operation == CompactKFormOperation::ExteriorDerivative)
             {
+                if (IsEvaluatorDerivedProxy(var))
+                    return evaluator->Diff(var, dir);
                 auto input = dynamic_pointer_cast<KFormCoefficientFunction>(
                     operands[0]);
                 return ExteriorDerivative(derivative_form(

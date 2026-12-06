@@ -473,7 +473,7 @@ namespace
     void RequireSameSpatialValues(
         const shared_ptr<CoefficientFunction> &actual,
         const shared_ptr<CoefficientFunction> &expected,
-        ELEMENT_TYPE element_type, const char *message)
+        ELEMENT_TYPE element_type, const char *message, double tolerance)
     {
         Require(actual->Dimensions() == expected->Dimensions(), message);
         Require(!actual->IsComplex() && !expected->IsComplex(), message);
@@ -490,24 +490,24 @@ namespace
         for (size_t ip = 0; ip < mapped.Size(); ++ip)
             for (int component = 0; component < actual->Dimension(); ++component)
                 Require(std::abs(actual_values(ip, component) -
-                                 expected_values(ip, component)) < 1e-11,
+                                 expected_values(ip, component)) < tolerance,
                         message);
     }
 
     void RequireSameSpatialValues(
         const shared_ptr<CoefficientFunction> &actual,
         const shared_ptr<CoefficientFunction> &expected,
-        int dim, const char *message)
+        int dim, const char *message, double tolerance = 1e-11)
     {
         if (dim == 1)
             return RequireSameSpatialValues<1>(actual, expected, ET_SEGM,
-                                               message);
+                                               message, tolerance);
         if (dim == 2)
             return RequireSameSpatialValues<2>(actual, expected, ET_TRIG,
-                                               message);
+                                               message, tolerance);
         if (dim == 3)
             return RequireSameSpatialValues<3>(actual, expected, ET_TET,
-                                               message);
+                                               message, tolerance);
         throw std::runtime_error("unsupported spatial test dimension");
     }
 
@@ -1714,6 +1714,9 @@ namespace
     void TestCompactExteriorDerivative()
     {
         using namespace ngfem::kforms_internal;
+        // The stencil divides cancellation error from the affine
+        // samples by the 1e-4 reference-space step.
+        constexpr double stencil_tolerance = 1e-10;
         for (int dim = 1; dim <= 3; ++dim)
             for (int degree = 0; degree < dim; ++degree)
             {
@@ -1723,20 +1726,41 @@ namespace
                     degree, dim);
                 auto compact = ExteriorDerivative(form);
                 auto dense = ExteriorDerivativeDenseKForm(DenseCopy(form));
+
+                // The input's component c has partial derivative
+                // (c + 1) * (axis + 2). The alternating sums give these
+                // independent coefficients in first-index-fast storage.
+                std::vector<double> exact_components;
+                if (degree == 0)
+                    for (int axis = 0; axis < dim; ++axis)
+                        exact_components.push_back(axis + 2.0);
+                else if (degree == 1 && dim == 2)
+                    exact_components = {-1.0};
+                else if (degree == 1)
+                    exact_components = {-1.0, -2.0, -1.0};
+                else
+                    exact_components = {4.0};
+                auto exact = KFormFromIndependentCF(
+                    ConstantVector(exact_components), degree + 1, dim);
+
                 Require(TryGetCompactView(*compact).has_value(),
                         "exterior derivative lost compact storage");
                 RequireSameSpatialValues(
-                    compact, dense, dim,
-                    "compact exterior derivative differs from dense reference");
+                    compact, exact, dim,
+                    "compact exterior derivative differs from analytic reference");
                 RequireSameSpatialValues(
-                    Compile(compact, false, 0, true), dense, dim,
+                    Compile(compact, false, 0, true), exact, dim,
                     "compiled compact exterior derivative changed values");
+                RequireSameSpatialValues(
+                    dense, exact, dim,
+                    "dense exterior derivative differs from analytic reference",
+                    stencil_tolerance);
                 const auto native_message =
                     "native-compiled compact exterior derivative changed "
                     "values for dim=" + ToString(dim) +
                     ", degree=" + ToString(degree);
                 RequireSameSpatialValues(
-                    Compile(compact, true, 0, true), dense, dim,
+                    Compile(compact, true, 0, true), exact, dim,
                     native_message.c_str());
 
                 bool saw_dense_alternation = false;
@@ -1774,9 +1798,13 @@ namespace
         auto parameter_jacobian_form = KFormCF(parameter_jacobian, 2, 3);
         Require(TryGetCompactView(*parameter_jacobian_form).has_value(),
                 "compact exterior scalar Jacobian lost compact storage");
+        auto exact_jacobian = KFormFromIndependentCF(
+            ConstantVector({-1.0, -2.0, -1.0}), 2, 3);
+        // The derivative of the compact scaling graph can use the stencil.
         RequireSameSpatialValues(
-            parameter_jacobian, ExteriorDerivative(parameter_input), 3,
-            "compact exterior scalar Jacobian changed values");
+            parameter_jacobian, exact_jacobian, 3,
+            "compact exterior scalar Jacobian differs from analytic reference",
+            stencil_tolerance);
 
         auto alternating_input = KFormFromIndependentCF(
             SpatialCompactComponents(3, GetFormBasis(3, 2)->IndependentSize()),

@@ -34,8 +34,9 @@ The fragments are grouped by ownership:
   ``kforms_algebra_operations.inc`` owns the representation-specific algebra
   factories, arithmetic, and slot operations.
 * ``kforms_compact_exterior.inc`` owns the compact exterior-derivative table and
-  evaluator, while ``kforms_exterior_factories.inc`` owns compact and dense
-  exterior-derivative factories.
+  evaluator. ``kforms_exterior_factories.inc`` selects native finite-element,
+  compact coefficient, and dense exterior derivatives and handles HDiv flux
+  forms.
 * ``kforms_cache_diagnostics.inc`` contains only cross-family cache-container
   accounting for tests and benchmarks. It is included at its original
   definition point so the organizational split does not change Release code
@@ -85,6 +86,14 @@ length ``binom(dim, k)``, a tuple or list of that length, or a scalar
 for a single component is accepted. The degree satisfies
 ``0 <= k <= dim`` and the ambient dimension satisfies ``1 <= dim <= 4``.
 The result exposes the usual full tensor shape through ``.coef``.
+
+A primary 3D ``HDiv`` GridFunction or trial/test function can be passed
+directly to ``TwoForm(q)``. This stores the flux form associated with the
+Cartesian coordinate volume. Its increasing-index components are
+``(q[2], -q[1], q[0])``. The same tuple supplied explicitly still represents
+the listed components as a general two-form. The direct constructor retains
+the FE field as a symbolic operand so a replacement can rebuild the flux
+representation and recheck the native evaluator.
 
 ``LieDerivative(form, vector)`` returns the Lie derivative of a ``OneForm``
 along a ``VectorField`` with the same ambient dimension in one through three
@@ -175,6 +184,14 @@ left block followed by the combined right block. The exterior derivative is
 ``AlternationCF(GradCF(a), k+1, dim) / k!``. The gradient axis comes first.
 These conventions must agree with independent component formulas, not merely
 with another operator using the same permutation tables.
+
+For direct native FE operands, ``d`` uses the registered volume derivative
+when the FE space, value evaluator and form representation agree. A scalar
+``H1`` zero-form uses ``grad``, an ``HCurl`` one-form uses ``curl``, and a 3D
+``HDiv`` flux two-form constructed as ``TwoForm(q)`` uses ``div``. The result
+retains the original form for symbolic differentiation and replacement.
+GridFunction evaluation on true boundaries and general coefficient
+expressions continues through the corresponding ambient derivative path.
 
 Compact trace contracts the first physical axis of each block. Internal form
 bases encode axes in little-endian order, so that physical first axis has the

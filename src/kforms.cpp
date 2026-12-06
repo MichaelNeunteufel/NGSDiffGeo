@@ -9,6 +9,10 @@
 #include <algorithm>
 #include <array>
 #include <core/register_archive.hpp>
+#include <gridfunction.hpp>
+#include <h1hofespace.hpp>
+#include <hcurlhofespace.hpp>
+#include <hdivhofespace.hpp>
 #include <limits>
 #include <numeric>
 #include <mutex>
