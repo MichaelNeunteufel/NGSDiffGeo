@@ -428,6 +428,29 @@ class KForm(metaclass=_KFormMeta):
     def __new__(cls, cf, k, dim=None):
         return as_kform(cf, k=k, dim=dim)
 
+    @staticmethod
+    def from_independent(components, *, k, dim):
+        """Construct an alternating k-form from its independent components.
+
+        Give the components in lexicographic order of increasing index
+        tuples. For a 2-form in 3D, this is (01, 02, 12). A scalar is
+        accepted when there is exactly one independent component.
+        """
+        k = _integer(k, "k")
+        dim = _integer(dim, "dim")
+        if isinstance(components, (tuple, list)):
+            if not components:
+                raise ValueError("independent form components must not be empty")
+            if not all(
+                isinstance(component, numbers.Number) or _is_scalarfield_like(component)
+                for component in components
+            ):
+                raise TypeError("independent form components must be scalar")
+            components = components[0] if len(components) == 1 else tuple(components)
+        if not isinstance(components, ngsolve.CoefficientFunction):
+            components = ngsolve.CF(components)
+        return _cpp._KFormFromIndependent(components, k, dim)
+
 
 def _sum_coefficients(left, right, subtract=False):
     left = left if isinstance(left, ngsolve.CoefficientFunction) else ngsolve.CF(left)
@@ -584,10 +607,28 @@ class ScalarField(_KFormOperations, _CPP_ScalarField, metaclass=_SpecializedKFor
         return _scale_form(self, other)
 
 
+def _compact_coefficient_from_tuple(components, *, k, dim):
+    if dim == -1:
+        count = len(components)
+        for ambient in range(k, _MAX_SPACE_DIM + 1):
+            if math.comb(ambient, k) == count:
+                dim = ambient
+                break
+        else:
+            raise ValueError(f"cannot infer dim for a {k}-form with {count} components")
+    return KForm.from_independent(components, k=k, dim=dim).coef
+
+
 class OneForm(_KFormOperations, _CPP_OneForm, metaclass=_SpecializedKFormMeta):
     _native_kform_type = _CPP_OneForm
 
     def __init__(self, cf):
+        if isinstance(cf, tuple):
+            if not cf:
+                raise ValueError("form component tuple must not be empty")
+            cf = ngsolve.CF(cf)
+            if not cf.dims:
+                cf = cf.Reshape((1,))
         _CPP_OneForm.__init__(self, cf)
 
 
@@ -595,14 +636,20 @@ class TwoForm(_KFormOperations, _CPP_TwoForm, metaclass=_SpecializedKFormMeta):
     _native_kform_type = _CPP_TwoForm
 
     def __init__(self, cf, *, dim=-1):
-        _CPP_TwoForm.__init__(self, cf, dim=_integer(dim, "dim"))
+        dim = _integer(dim, "dim")
+        if isinstance(cf, tuple):
+            cf = _compact_coefficient_from_tuple(cf, k=2, dim=dim)
+        _CPP_TwoForm.__init__(self, cf, dim=dim)
 
 
 class ThreeForm(_KFormOperations, _CPP_ThreeForm, metaclass=_SpecializedKFormMeta):
     _native_kform_type = _CPP_ThreeForm
 
     def __init__(self, cf, *, dim=-1):
-        _CPP_ThreeForm.__init__(self, cf, dim=_integer(dim, "dim"))
+        dim = _integer(dim, "dim")
+        if isinstance(cf, tuple):
+            cf = _compact_coefficient_from_tuple(cf, k=3, dim=dim)
+        _CPP_ThreeForm.__init__(self, cf, dim=dim)
 
 
 class GenericKForm(_KFormOperations, _CPP_KForm):

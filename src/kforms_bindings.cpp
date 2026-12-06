@@ -69,6 +69,20 @@ void ExportKForms(py::module m)
         .def(NGSPickle<KFormCoefficientFunction>());
     ngcore::RegisterPyArchiveCaster<KFormCoefficientFunction>();
 
+    m.def("_KFormFromIndependent",
+          [](shared_ptr<CoefficientFunction> components, int k, int dim)
+          {
+              components = RequireBindingNonNull(
+                  std::move(components), "KForm.from_independent");
+              // The internal basis advances the first index fastest,
+              // whereas NGSolve tensor indices advance the last. The
+              // sign of reversing k slots is odd for k = 2, 3 mod 4.
+              if (k % 4 >= 2)
+                  components = -std::move(components);
+              return kforms_internal::KFormFromIndependentCF(
+                  std::move(components), k, dim);
+          }, py::arg("components"), py::arg("k"), py::arg("dim"));
+
     py::class_<DoubleFormCoefficientFunction,
                TensorFieldCoefficientFunction,
                shared_ptr<DoubleFormCoefficientFunction>>(m, "DoubleForm",

@@ -7,7 +7,7 @@ import pytest
 import ngsdiffgeo as dg
 from ngsdiffgeo import ngsdiffgeo as cpp
 from ngsdiffgeo import wrappers as wrappers
-from ngsolve import CF, Id, IfPos, Norm, x, y
+from ngsolve import CF, Id, IfPos, Norm, Parameter, x, y, z
 from ngsolve.fem import Einsum
 from netgen.libngpy._meshing import NgException
 from tests._helpers import assert_l2_close
@@ -71,6 +71,106 @@ def test_raw_matrix_dimension_inference(kind):
     raw = CF(tuple(range(9)), dims=(3, 3))
     result = dg.KForm(raw, k=2) if kind == "kform" else wrappers.as_doubleform(raw, p=1, q=1)
     assert result.dim_space == 3
+
+
+def test_compact_two_form_from_independent_components(make_unit_cube_mesh):
+    mesh = make_unit_cube_mesh(maxh=0.8)
+    a, b, c = 1 + x, 2 + y, 3 + z
+    form = dg.KForm.from_independent((a, b, c), k=2, dim=3)
+    expected = CF((0, a, b, -a, 0, c, -b, -c, 0), dims=(3, 3))
+
+    assert isinstance(form, dg.TwoForm)
+    assert (form.degree, form.dim_space, tuple(form.coef.dims)) == (2, 3, (3, 3))
+    assert_l2_close(form.coef, expected, mesh, tol=1e-12)
+
+    manifold = dg.RiemannianManifold(Id(3))
+    star = manifold.star(form)
+    assert any("CompactHodgeMap" in name for name in dg.CFStats(star)["types"])
+    assert_l2_close(star, CF((c, -b, a)), mesh, tol=1e-12)
+
+
+def test_compact_three_form_from_scalar_component(make_unit_cube_mesh):
+    mesh = make_unit_cube_mesh(maxh=0.8)
+    form = dg.KForm.from_independent(2, k=3, dim=3)
+
+    assert isinstance(form, dg.ThreeForm)
+    assert (form.degree, form.dim_space, tuple(form.coef.dims)) == (3, 3, (3, 3, 3))
+
+    expected = np.zeros((3, 3, 3))
+    for indices in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
+        expected[indices] = 2
+        expected[indices[::-1]] = -2
+    values = form.coef(mesh(0.2, 0.3, 0.4))
+    np.testing.assert_allclose(np.reshape(values, (3, 3, 3)), expected)
+
+
+@pytest.mark.parametrize(
+    "degree, dim, cls, shape",
+    [(0, 1, dg.ScalarField, ()), (1, 1, dg.OneForm, (1,)), (4, 4, dg.KForm, (4,) * 4)],
+)
+def test_compact_singleton_component_keeps_form_shape(degree, dim, cls, shape):
+    form = dg.KForm.from_independent((2,), k=degree, dim=dim)
+
+    assert isinstance(form, cls)
+    assert (form.degree, form.dim_space, tuple(form.coef.dims)) == (degree, dim, shape)
+
+
+def test_compact_form_uses_lexicographic_component_order(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    form = dg.KForm.from_independent([1, 2, 3, 4, 5, 6], k=2, dim=4)
+    values = np.reshape(form.coef(mesh(0.2, 0.3)), (4, 4))
+
+    np.testing.assert_allclose(
+        values,
+        ((0, 1, 2, 3), (-1, 0, 4, 5), (-2, -4, 0, 6), (-3, -5, -6, 0)),
+    )
+
+
+@pytest.mark.parametrize(
+    "components, degree, dim, error, match",
+    [
+        ((1, 2), 2, 3, NgException, "expected independent dimensions"),
+        (((1, 2), 3), 2, 3, TypeError, "components must be scalar"),
+        ([CF((1, 2)), 3], 2, 3, TypeError, "components must be scalar"),
+        (Id(2), 1, 4, NgException, "expected independent dimensions"),
+        (1, 3, 2, NgException, "degree"),
+        (1, -1, 2, NgException, "degree"),
+        (1, 0, 0, NgException, "dim"),
+        (1, 0, 5, NgException, "dim"),
+        (1, 0.5, 2, TypeError, "k must be an integer"),
+        (1, 0, 2.5, TypeError, "dim must be an integer"),
+    ],
+)
+def test_compact_form_rejects_invalid_components_and_metadata(
+    components, degree, dim, error, match
+):
+    with pytest.raises(error, match=match):
+        dg.KForm.from_independent(components, k=degree, dim=dim)
+
+
+def test_compact_form_from_coefficient_preserves_symbolic_input(make_unit_cube_mesh):
+    import pickle
+
+    mesh = make_unit_cube_mesh(maxh=0.8)
+    factor = Parameter(2)
+    a, b, c = x, 1 + y, z
+    components = factor * CF((a, b, c))
+    form = dg.KForm.from_independent(components, k=2, dim=3)
+    expected = CF((0, a, b, -a, 0, c, -b, -c, 0), dims=(3, 3))
+
+    assert_l2_close(form.Diff(factor, CF(1)), expected, mesh, tol=1e-12)
+    assert_l2_close(form.Replace({factor: CF(3)}), 3 * expected, mesh, tol=1e-12)
+
+    scaled_components = 2.0 * components
+    scaled_form = dg.KForm.from_independent(scaled_components, k=2, dim=3)
+    replaced = scaled_form.Replace({scaled_components: CF((a, b, c))})
+    assert_l2_close(replaced, expected, mesh, tol=1e-12)
+
+    restored = pickle.loads(pickle.dumps(form))
+    assert isinstance(restored, dg.TwoForm)
+    restored_types = dg.CFStats(restored)["types"]
+    assert any("AlternatingFormCoefficientFunction" in name for name in restored_types)
+    assert_l2_close(restored, 2 * expected, mesh, tol=1e-12)
 
 
 @pytest.mark.parametrize("kind", ["one", "two", "three", "double"])

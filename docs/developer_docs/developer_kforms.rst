@@ -55,10 +55,9 @@ Representation and construction
 A K-form records a degree and an ambient dimension. A double form records two
 degrees, with all left component axes preceding all right component axes.
 Every axis is covariant. Constructors validate shape, degree, and ambient
-dimension. They preserve the supplied values without checking or applying
-alternation. In particular, a two-form constructor can contain nonzero
-diagonal entries. Algorithms using exterior-algebra identities require
-alternating input.
+dimension. Dense coefficient inputs preserve every supplied entry, including
+nonzero diagonal entries of a two-form. Algorithms using exterior-algebra
+identities require alternating input.
 
 Canonical factories reuse compatible wrappers and remove metadata-only wrapper
 layers when retyping. ``GetFullCoefficient()``, and Python ``.coef``, always
@@ -67,6 +66,25 @@ independent alternating components. Proven alternating results may nevertheless
 keep only independent components behind an internal facade. Dense constructor
 inputs are not compacted or projected automatically, so a non-alternating
 coefficient retains all of its supplied values.
+
+The specialized constructors accept component tuples, for example
+``OneForm((a0, a1, a2))``, ``TwoForm((mu01, mu02, mu12), dim=3)``, and
+``ThreeForm((omega012,), dim=3)``. The two- and three-form tuples specify
+independent scalar components and produce compact forms. The constructor
+infers the ambient dimension from the number of components when ``dim`` is
+omitted. A full matrix or tensor coefficient function represents every entry
+explicitly.
+
+Use ``KForm.from_independent(components, k=..., dim=...)`` when the input
+is specified by its alternating components. For example,
+``KForm.from_independent((a01, a02, a12), k=2, dim=3)`` stores the three
+components with increasing index tuples in lexicographic order. It
+sets repeated-index entries to zero and obtains the other entries by
+the sign of the index permutation. A vector coefficient function of
+length ``binom(dim, k)``, a tuple or list of that length, or a scalar
+for a single component is accepted. The degree satisfies
+``0 <= k <= dim`` and the ambient dimension satisfies ``1 <= dim <= 4``.
+The result exposes the usual full tensor shape through ``.coef``.
 
 Keep the following limits distinct:
 
