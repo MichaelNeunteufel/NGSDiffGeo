@@ -2059,7 +2059,7 @@ void ExportRiemannianManifold(py::module m)
         .def("Cross", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf1, shared_ptr<TensorFieldCoefficientFunction> tf2)
              { return self->Cross(tf1, tf2); }, "Cross product in 3D of two vector fields, 1-forms, or both mixed. Returns the resulting vector-field.", py::arg("tf1"), py::arg("tf2"))
         .def("CovDerivative", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf, VorB vb, bool compile_inner)
-             { return self->CovDerivative(tf, vb, compile_inner); }, "Covariant derivative of a TensorField on VOL or BND. compile_inner compiles the native value graph and does not preserve later wrapper-targeted transformations across that boundary.", py::arg("tf"), py::arg("vb") = VOL, py::arg("compile_inner") = false)
+             { return self->CovDerivative(tf, vb, compile_inner); }, "Covariant derivative of a TensorField on VOL or BND. compile_inner uses graph compilation on the unwrapped coefficient. Use the default for later wrapper-targeted transformations.", py::arg("tf"), py::arg("vb") = VOL, py::arg("compile_inner") = false)
         .def("CovDeriv", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf, VorB vb, bool compile_inner)
              { return self->CovDerivative(tf, vb, compile_inner); }, "Deprecated alias for CovDerivative.", py::arg("tf"), py::arg("vb") = VOL, py::arg("compile_inner") = false)
         .def("CovHessian", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf)
@@ -2067,7 +2067,11 @@ void ExportRiemannianManifold(py::module m)
         .def("CovHesse", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf)
              { return self->CovHessian(tf); }, "Deprecated alias for CovHessian.", py::arg("tf"))
         .def("CovCurl", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf)
-             { return self->CovCurl(tf); }, "Covariant curl of a TensorField in 3D", py::arg("tf"))
+             { return self->CovCurl(tf); },
+             "Covariant curl in 2D or 3D. A one-form or vector field gives a scalar "
+             "in 2D and a vector field in 3D. The row-wise curl of a covariant rank-two "
+             "tensor gives a one-form in 2D and a mixed tensor (lower, upper) in 3D.",
+             py::arg("tf"))
         .def("CovInc", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf, bool matrix = false)
              { return self->CovInc(tf, matrix); },
              "Covariant inc of a covariant rank-two tensor. The default returns the "

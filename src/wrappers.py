@@ -2392,6 +2392,13 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         return self.CovHessian(tf)
 
     def CovCurl(self, tf):
+        """Apply the covariant curl in 2D or 3D.
+
+        The curl of a vector (lowered first) or one-form returns a scalar in
+        2D and a vector in 3D. The row-wise curl of a covariant rank-two
+        tensor returns a one-form in 2D and a mixed tensor in 3D with the
+        first index covariant and the second contravariant.
+        """
         out = _CPP_RiemannianManifold.CovCurl(self, tf)
         return as_tensorfield(out, dim=self.dim)
 

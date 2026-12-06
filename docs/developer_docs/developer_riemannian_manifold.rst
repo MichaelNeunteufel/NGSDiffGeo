@@ -192,13 +192,22 @@ operators such as covariant Hessian, divergence, curl, ``inc``, ``ein``,
 Laplacian, symmetric derivative, rotation, and the Lichnerowicz Laplacian reuse
 these checked primitives and retain their intermediate semantic graphs.
 
-``compile_inner=False`` preserves the original semantic input throughout the
-derivative graph. ``compile_inner=True`` compiles one shared native value graph
-before constructing the gradient and connection terms. This mode is a
-performance option for evaluation, not a promise that later wrapper-targeted
-``Replace`` or ``Diff`` can cross the compiled boundary. Trial and test proxies
-are rejected in this mode because compiling their inner graph would violate
-NGSolve proxy assembly semantics.
+The Python options ``compile_inner=False`` and ``compile_inner=None`` preserve
+the original semantic input throughout the derivative graph.
+``compile_inner="graph"`` selects NGSolve graph compilation
+(``realcompile=False``, ``maxderiv=0``) and maps to the C++ flag
+``compile_inner=true``. The gradient and connection terms share one compiled
+graph of the unwrapped coefficient. Use the default when later ``Replace`` or
+``Diff`` calls must target the original tensor wrapper. Graph mode rejects
+inputs containing trial or test proxies to preserve NGSolve proxy assembly
+semantics. Passing ``compile_inner=True`` to the public Python methods
+raises ``ValueError``.
+
+``CovCurl`` accepts a vector field, a one-form, or a covariant rank-two
+tensor. It lowers vector inputs before taking the curl. In 2D the output is
+a scalar for rank-one inputs and a one-form for rank-two inputs. In 3D the
+output is a vector for rank-one inputs and a row-wise curl with variance
+``"10"`` for rank-two inputs.
 
 Exterior covariant derivatives and codifferentials of double forms first call
 ``CovDerivative``. They then permute, alternate, trace, scale, and optionally

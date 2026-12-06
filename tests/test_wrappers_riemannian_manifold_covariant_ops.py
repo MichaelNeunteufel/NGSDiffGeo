@@ -390,6 +390,17 @@ def test_cross_volume_tensor(
         )
 
 
+def test_covcurl_one_form_2d_euclidean(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    manifold = dg.RiemannianManifold(Id(2))
+
+    curl = manifold.CovCurl(dg.OneForm(CF((-y, x))))
+
+    assert tuple(curl.dims) == ()
+    assert curl.covariant_indices == ""
+    assert curl(mesh(0.2, 0.3)) == pytest.approx(2)
+
+
 def test_covcurl_rowwise_covariant_tensor_3d_euclidean():
     mesh = Mesh(unit_cube.GenerateMesh(maxh=0.3))
     mf = dg.RiemannianManifold(Id(3))
