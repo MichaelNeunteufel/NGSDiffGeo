@@ -189,6 +189,40 @@ def test_covinc_matrix_curved_metric_component_reference():
     assert ng.sqrt(ng.Integrate(ng.InnerProduct(difference, difference), mesh)) < 3e-8
 
 
+@pytest.mark.parametrize("curved", [False, True], ids=["flat", "curved"])
+def test_covinc_matrix_and_two_row_curls_derivative_order(curved):
+    mesh = ng.Mesh(unit_cube.GenerateMesh(maxh=1))
+    center = 0.31
+    point = mesh(center, 0.29, 0.27)
+    offset = ng.x - center
+
+    if curved:
+        metric = ng.CF((1, 0, 0, 0, 1 + offset**2, 0, 0, 0, 1), dims=(3, 3))
+        shear = 1
+        # At x=center, g=I and Gamma=0. The x derivatives of Gamma^y_xy
+        # and Gamma^y_yx are one. With sigma_yz=sigma_zy=1, the ordered
+        # Hessian entries H_xx,yz, H_xx,zy, H_xy,xz and H_xy,zx are -1.
+        # The two contractions give E_zy and E_yz, respectively.
+        expected_matrix = (0, 0, 0, 0, 0, 0, 0, 1, 0)
+        expected_second_curl = (0, 0, 0, 0, 0, 1, 0, 0, 0)
+    else:
+        metric = ng.Id(3)
+        shear = 0.5 * offset**2
+        # The two ordinary x derivatives of the shear give unit entries in
+        # H_xx,yz and H_xx,zy. Both contractions give -E_yz - E_zy.
+        expected_matrix = (0, 0, 0, 0, 0, -1, 0, -1, 0)
+        expected_second_curl = expected_matrix
+
+    manifold = dg.RiemannianManifold(metric)
+    sigma = dg.TensorField(ng.CF((0, 0, 0, 0, 0, shear, 0, shear, 0), dims=(3, 3)), "11")
+    matrix = manifold.Lower(manifold.CovInc(sigma, matrix=True), [0, 1])
+    first_curl = manifold.Lower(manifold.CovCurl(sigma), 1)
+    second_curl = manifold.Lower(manifold.CovCurl(manifold.Transpose(first_curl)), 1)
+
+    assert matrix(point) == pytest.approx(expected_matrix, rel=0, abs=1e-10)
+    assert second_curl(point) == pytest.approx(expected_second_curl, rel=0, abs=1e-10)
+
+
 @pytest.mark.parametrize("matrix", [False, True])
 def test_covinc_requires_covariant_rank_two(matrix):
     manifold = dg.RiemannianManifold(ng.Id(3))

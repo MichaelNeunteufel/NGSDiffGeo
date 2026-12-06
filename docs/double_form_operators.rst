@@ -55,6 +55,42 @@ For higher grades, it alternates within the two form slots, whereas
 ``CovHessian`` returns the full second covariant derivative tensor.
 
 
+Curvature and block order
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+On a volume chart with a smooth metric, write :math:`d_L` and :math:`d_R`
+for ``d_cov`` on the left and right blocks. Each derivative alternates in
+its own block. For a :math:`(p,q)` double form :math:`\phi`, let
+:math:`I=(i_0,\ldots,i_p)` and :math:`J=(j_0,\ldots,j_q)`, and let
+:math:`I_{\hat r}` and :math:`J_{\hat s}` omit the indicated indices.
+For :math:`p+1,q+1\leq \dim M`, the ordinary commutator is
+
+.. math::
+
+   ((d_Ld_R-d_Rd_L)\phi)_{I;J}
+   = \sum_{r=0}^{p}\sum_{s=0}^{q}(-1)^{r+s}
+     (\mathcal R_{i_rj_s}\phi)_{I_{\hat r};J_{\hat s}}.
+
+To obtain this formula, expand the two independent alternations in a
+coordinate frame. The connection terms on the two derivative indices
+cancel in the difference by symmetry of the Christoffel symbols. The
+remaining commutator is the curvature action :math:`\mathcal R_{ij}` on
+all retained covariant indices. Its contribution on each index :math:`k`
+is minus the insertion of :math:`R(\partial_i,\partial_j)\partial_k` into
+that slot. With the default ``Riemann`` convention the inserted vector
+has components :math:`g^{m\ell}R_{ijk\ell}`. With
+``change_riemann_sign=True`` use the negative of the reported components
+in this formula.
+
+For example, set :math:`g=dx^2+(1+(x-c)^2)dy^2` and take :math:`\alpha=dy`
+as a :math:`(0,1)` double form. At :math:`x=c`, the Christoffel symbols
+vanish and :math:`\partial_x\Gamma^y_{xy}=1`. The :math:`(x;xy)` component
+of :math:`d_Ld_R\alpha` is zero and that of
+:math:`d_Rd_L\alpha` is :math:`-1`. The symmetric average in
+``MixedCovHessian`` therefore gives :math:`-1/2` in that component.
+The :math:`(xy;x)` component of :math:`d_L^2\alpha` is also :math:`-1`.
+
+
 Divided powers and trace-free projection
 ------------------------------------------
 
@@ -97,7 +133,35 @@ indices in three dimensions. If ``I = CovInc(sigma)`` is the full covariant
 
    I^{ij}_{\mathrm{matrix}} = -\varepsilon^{iab}\varepsilon^{jcd}I_{abcd}.
 
-There is no additional factor of one quarter in this contraction: the full
-tensor already contains the library's one-quarter normalization. In flat
-Cartesian coordinates the matrix is the classical second-order
-incompatibility operator; it vanishes on affine tensor fields.
+The full tensor already contains the one-quarter normalization. In flat
+Cartesian coordinates the matrix gives the classical second-order
+incompatibility of symmetric fields and vanishes on affine tensor fields.
+
+Write :math:`A` for the matrix after lowering both output indices and set
+:math:`E_a{}^{ij}=g_{am}\varepsilon^{mij}`. With :math:`I` in its
+:math:`(2,2)` block order, :math:`A=-4\star_L\star_R I`. In components,
+
+.. math::
+
+   A_{ab}=E_a{}^{ij}E_b{}^{kl}\nabla_i\nabla_k\sigma_{jl}.
+
+The derivative indices of the covariant Hessian are ordered from outer to
+inner. Let :math:`C(T)` denote the row-wise ``CovCurl`` of :math:`T`
+with its second index lowered, and set :math:`D=C(C(\sigma)^\top)`.
+The volume tensor is parallel, so
+
+.. math::
+
+   D_{ab}=E_a{}^{ij}E_b{}^{kl}\nabla_k\nabla_i\sigma_{lj}=A_{ba}.
+
+For symmetric :math:`\sigma`, the difference is the curvature contraction
+
+.. math::
+
+   A_{ab}-D_{ab}=E_a{}^{ij}E_b{}^{kl}(\mathcal R_{ik}\sigma)_{jl}.
+
+For symmetric fields in a flat metric, :math:`A=D`. For
+:math:`g=dx^2+(1+(x-c)^2)dy^2+dz^2` and
+:math:`\sigma=dy\otimes dz+dz\otimes dy`, at :math:`x=c` the two
+covariant matrices represent :math:`A=dz\otimes dy` and
+:math:`D=dy\otimes dz`.

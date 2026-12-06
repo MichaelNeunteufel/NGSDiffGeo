@@ -175,5 +175,70 @@ def test_covdiv_tensor_backward_compatibility_positional_vb():
     assert l2_error(div_positional, div_keyword, mesh) < 1e-12
 
 
+@pytest.mark.parametrize("curved", [False, True], ids=["flat", "warped"])
+def test_covariant_exterior_derivative_order_on_a_one_form(curved, make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.8)
+    center = 0.25
+    point = mesh(center, 0.32)
+    warp = 1 + (x - center)**2 if curved else 1
+    manifold = dg.RiemannianManifold(CF((1, 0, 0, warp), dims=(2, 2)))
+    alpha = dg.DoubleForm(dg.OneForm((0, 1)), p=0, q=1, dim=2)
+
+    d_left = manifold.d_cov(alpha, slot="left")
+    d_right = manifold.d_cov(alpha, slot="right")
+    left_right = manifold.d_cov(d_right, slot="left")
+    right_left = manifold.d_cov(d_left, slot="right")
+    left_left = manifold.d_cov(d_left, slot="left")
+
+    # At x=center, Gamma vanishes and d_x Gamma^y_xy is 1 in the
+    # warped metric. The ordinary exterior derivative of dy is zero.
+    expected = -1 if curved else 0
+    for result, degrees, index, component in (
+        (left_right, (1, 2), (0, 0, 1), 0),
+        (right_left, (1, 2), (0, 0, 1), expected),
+        (left_left, (2, 1), (0, 1, 0), expected),
+    ):
+        assert (result.degree_left, result.degree_right) == degrees
+        assert result.coef[index](point) == pytest.approx(component, rel=0, abs=1e-10)
+
+
+@pytest.mark.parametrize("curved", [False, True], ids=["flat", "warped"])
+def test_mixed_covariant_commutator_acts_on_both_blocks(curved, make_unit_cube_mesh):
+    mesh = make_unit_cube_mesh(maxh=0.8)
+    center = 0.25
+    point = mesh(center, 0.32, 0.37)
+    warp = 1 + (x - center)**2 if curved else 1
+    metric = CF((1, 0, 0, 0, warp, 0, 0, 0, 1), dims=(3, 3))
+    manifold = dg.RiemannianManifold(metric)
+    dx = dg.OneForm((1, 0, 0))
+    dy = dg.OneForm((0, 1, 0))
+    dz = dg.OneForm((0, 0, 1))
+    phi = dg.DoubleForm(
+        dg.TensorProduct(dx, dz) + dg.TensorProduct(dz, dx), p=1, q=1, dim=3
+    )
+    beta = dg.DoubleForm(
+        dg.TensorProduct(dg.Wedge(dy, dz), dz), p=2, q=1, dim=3
+    )
+
+    def mixed_commutator(form):
+        d_left = manifold.d_cov(form, slot="left")
+        d_right = manifold.d_cov(form, slot="right")
+        left_right = manifold.d_cov(d_right, slot="left")
+        right_left = manifold.d_cov(d_left, slot="right")
+        return left_right - right_left
+
+    mixed_phi = mixed_commutator(phi)
+    mixed_beta = mixed_commutator(beta)
+    assert (mixed_phi.degree_left, mixed_phi.degree_right) == (2, 2)
+    assert (mixed_beta.degree_left, mixed_beta.degree_right) == (3, 2)
+
+    # In the warped metric at the sample point, [nabla_x,nabla_y] sends
+    # dx to dy and dy to -dx, and annihilates dz.
+    expected = 1 if curved else 0
+    assert mixed_phi.coef[0, 1, 1, 2](point) == pytest.approx(expected, rel=0, abs=1e-10)
+    assert mixed_phi.coef[1, 2, 0, 1](point) == pytest.approx(-expected, rel=0, abs=1e-10)
+    assert mixed_beta.coef[0, 1, 2, 0, 2](point) == pytest.approx(-expected, rel=0, abs=1e-10)
+
+
 if __name__ == "__main__":
     pytest.main([__file__])
