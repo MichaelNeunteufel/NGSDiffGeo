@@ -1,6 +1,7 @@
 """Regression tests for the independent-component tuple syntax."""
 
 from itertools import combinations, product
+import pickle
 
 import ngsolve as ng
 import numpy as np
@@ -117,3 +118,31 @@ def test_one_form_tuple_still_flattens_vector_coefficient_entries(make_unit_cube
 
     assert form.dim_space == 3
     assert_l2_close(form, ng.CF((ng.x, ng.y, ng.z)), mesh, tol=1e-12)
+
+
+def test_tuple_two_form_preserves_codifferential_dispatch_and_symbolic_operations(make_unit_cube_mesh):
+    mesh = make_unit_cube_mesh(maxh=0.8)
+    x, y, z = ng.x, ng.y, ng.z
+    parameter = ng.Parameter(0.4)
+    entries = parameter * (1 + x*y), 2 + x*z, 3 + y*z
+    form = dg.TwoForm(entries, dim=3)
+    reference = dg.KForm.from_independent(entries, k=2, dim=3)
+    metric = ng.CF(
+        (2 + x, 0.1, 0.2, 0.1, 3 + y, 0.1, 0.2, 0.1, 4 + z), dims=(3, 3)
+    )
+    manifold = dg.RiemannianManifold(metric)
+    delta = manifold.delta(form)
+    expected = manifold.delta(reference)
+
+    assert any("CompactCoderivative" in kind for kind in dg.CFStats(delta)["types"])
+    assert_l2_close(delta, expected, mesh, tol=2e-8)
+    direction = ng.CF(tuple(range(1, 10)), dims=(3, 3))
+    full_form = dg.TwoForm(direction, dim=3)
+    assert_l2_close(delta.Diff(form, direction), manifold.delta(full_form), mesh, tol=2e-8)
+    assert_l2_close(delta.Replace({form: direction}), manifold.delta(full_form), mesh, tol=2e-8)
+
+    restored = pickle.loads(pickle.dumps(form))
+    assert isinstance(restored, dg.TwoForm)
+    restored_delta = manifold.delta(restored)
+    assert any("CompactCoderivative" in kind for kind in dg.CFStats(restored_delta)["types"])
+    assert_l2_close(restored_delta, expected, mesh, tol=2e-8)

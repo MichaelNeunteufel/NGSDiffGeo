@@ -44,6 +44,7 @@ namespace ngfem
 #include "kforms/kforms_compact_exterior.inc"
 #include "kforms/kforms_algebra_operations.inc"
 #include "kforms/kforms_exterior_factories.inc"
+#include "kforms/kforms_codifferential.inc"
 
 // Stable public dispatch is deliberately last.
 #include "kforms/kforms_dispatch.inc"

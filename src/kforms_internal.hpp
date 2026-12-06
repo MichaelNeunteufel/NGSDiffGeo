@@ -14,6 +14,16 @@ namespace ngfem::kforms_internal
         shared_ptr<KFormCoefficientFunction> right,
         shared_ptr<CoefficientFunction> inverse_metric);
 
+    /// Compact codifferential for stored alternating 3D two-forms and
+    /// exterior derivatives with verified exact coordinate Hessians.
+    /// Return nullptr when the existing Hodge evaluation is required.
+    shared_ptr<KFormCoefficientFunction> TryCompactCoderivative3D(
+        const shared_ptr<KFormCoefficientFunction> &form,
+        const shared_ptr<CoefficientFunction> &metric,
+        const shared_ptr<CoefficientFunction> &inverse_metric,
+        const shared_ptr<CoefficientFunction> &volume,
+        const shared_ptr<KFormCoefficientFunction> &hodge_result);
+
     /// Double-form analogue with factored induced metrics for both slots
     shared_ptr<CoefficientFunction> CompactDoubleFormInnerProduct(
         shared_ptr<DoubleFormCoefficientFunction> left,

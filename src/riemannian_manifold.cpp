@@ -1047,6 +1047,10 @@ namespace ngfem
         auto first_star = Star(a);
         auto d_first_star = ExteriorDerivative(first_star);
         auto second_star = Star(d_first_star);
+        if (dim == 3 && k == 2 && !is_regge && !has_trial)
+            if (auto compact = kforms_internal::TryCompactCoderivative3D(
+                    a, g, g_inv, vol[VOL], second_star))
+                return compact;
 
         int sign = DeltaSign(dim, k);
         if (sign == 1)

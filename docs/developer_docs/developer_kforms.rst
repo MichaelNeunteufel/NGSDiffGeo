@@ -36,7 +36,7 @@ The fragments are grouped by ownership:
 * ``kforms_compact_exterior.inc`` owns the compact exterior-derivative table and
   evaluator. ``kforms_exterior_factories.inc`` selects native finite-element,
   compact coefficient, and dense exterior derivatives and handles HDiv flux
-  forms.
+  forms. ``kforms_codifferential.inc`` owns the compact 3D codifferential.
 * ``kforms_cache_diagnostics.inc`` contains only cross-family cache-container
   accounting for tests and benchmarks. It is included at its original
   definition point so the organizational split does not change Release code
@@ -227,6 +227,19 @@ Proven compact K-forms retain independent-component storage through volume
 Hodge operations. Scalar and top-form stars depend only on the volume form;
 intermediate degrees use the same compact metric map as double forms. Dense
 and boundary contractions share one explicit-metric block implementation.
+
+The codifferential automatically uses a shared first gradient for stored
+real alternating two-forms with variable metrics in three dimensions.
+For the exterior derivative of a one-form, it can combine exact component
+Hessians with an exact metric gradient. Both paths expand the derivative
+of the Hodge density by the product rule and keep the original Hodge
+expression as the operand for differentiation and replacement. The Hodge
+composition also supplies evaluation for unsupported composed forms,
+recognized constant metrics, and inputs involving finite-element fields
+or proxies.
+Direct calls evaluate the internally compiled compact expression. Parent
+graphs receive the original numerical expression as their child so that
+NGSolve can share its computations with the rest of the graph.
 
 Python formal-zero objects retain degree information for operations outside
 the concrete form range, including negative degrees. They are distinct from

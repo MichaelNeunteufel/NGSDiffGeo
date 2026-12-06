@@ -189,6 +189,13 @@ namespace kforms_internal
         {
             return independent;
         }
+        shared_ptr<KFormCoefficientFunction> ExteriorDerivativeOperand() const
+        {
+            if (operation != CompactKFormOperation::ExteriorDerivative)
+                return nullptr;
+            return static_pointer_cast<KFormCoefficientFunction>(operands[0]);
+        }
+
         shared_ptr<CoefficientFunction> Diff(
             const CoefficientFunction *var,
             shared_ptr<CoefficientFunction> dir) const override
