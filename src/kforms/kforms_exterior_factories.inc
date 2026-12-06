@@ -46,6 +46,23 @@ namespace kforms_internal
                native->GetMeshAccess()->GetDimension() == dim;
     }
 
+    static bool HasNativeFEExteriorDerivative(
+        const shared_ptr<CoefficientFunction> &field,
+        const std::type_info &space_type, int degree, int dim)
+    {
+        if (field->Dimensions() != (degree == 0 ? Array<int>{} : Array<int>{dim}))
+            return false;
+        auto space = PrimaryVolumeFESpace(field);
+        if (!IsVolumeSpace(space, space_type, dim))
+            return false;
+        auto derivative = space->GetFluxEvaluator(VOL);
+        const int count = int(GetFormBasis(dim, degree + 1)->IndependentSize());
+        if (!derivative || derivative->VB() != VOL || derivative->Dim() != count)
+            return false;
+        auto proxy = dynamic_pointer_cast<ProxyFunction>(field);
+        return !proxy || proxy->DerivEvaluator() == derivative;
+    }
+
     // Convert between a Cartesian flux vector and compact two-form
     // components. The internal first-index-fast order maps (v_x,v_y,v_z)
     // to (-v_z,v_y,-v_x), so the same permutation converts back.
@@ -189,7 +206,7 @@ namespace kforms_internal
     {
         const int dim = input.dim;
         const int degree = input.degree;
-        if (form->IsComplex() || dim < 1 || dim > 3)
+        if (dim < 1 || dim > 3)
             return nullptr;
 
         auto field = form->GetFullCoefficient();
@@ -208,25 +225,15 @@ namespace kforms_internal
         else if (degree != 0)
             return nullptr;
 
-        if (field->Dimensions() != (degree == 0 ? Array<int>{} : Array<int>{dim}))
-            return nullptr;
-        auto space = PrimaryVolumeFESpace(field);
-        if (!IsVolumeSpace(space, *space_type, dim))
-            return nullptr;
-        auto derivative = space->GetFluxEvaluator(VOL);
-        const int count = int(GetFormBasis(dim, degree + 1)->IndependentSize());
-        if (!derivative || derivative->VB() != VOL || derivative->Dim() != count)
+        auto proxy = dynamic_pointer_cast<ProxyFunction>(field);
+        if ((form->IsComplex() && (!proxy || degree == 0)) ||
+            !HasNativeFEExteriorDerivative(field, *space_type, degree, dim))
             return nullptr;
 
-        shared_ptr<CoefficientFunction> native;
-        auto proxy = dynamic_pointer_cast<ProxyFunction>(field);
         auto gf = dynamic_pointer_cast<ngcomp::GridFunction>(field);
+        shared_ptr<CoefficientFunction> native;
         if (proxy)
-        {
-            if (proxy->DerivEvaluator() != derivative)
-                return nullptr;
             native = proxy->Deriv();
-        }
         else
             native = gf->Deriv();
 
@@ -244,6 +251,26 @@ namespace kforms_internal
             std::move(native), std::move(fallback), std::move(gf), dim);
     }
 
+    static shared_ptr<CoefficientFunction> TryNativeHCurlExteriorDerivativeSquared(
+        const shared_ptr<KFormCoefficientFunction> &form, const CompactKFormView &input)
+    {
+        if (input.degree != 2 || input.dim != 3)
+            return nullptr;
+        auto exterior = GetCompactKFormOperation(form);
+        auto source = exterior ? exterior->ExteriorDerivativeOperand() : nullptr;
+        if (!source)
+            return nullptr;
+        auto proxy = dynamic_pointer_cast<ProxyFunction>(source->GetFullCoefficient());
+        if (!proxy || !HasNativeFEExteriorDerivative(
+                          proxy, typeid(ngcomp::HCurlHighOrderFESpace), 1, input.dim))
+            return nullptr;
+
+        // The native curl has zero divergence on the volume. Keep the
+        // intermediate form in the outer operation so replacement rebuilds it.
+        return form->IsComplex() ? MakeConstantCoefficientFunction(Complex(0.0))
+                                 : ZeroCF(Array<int>{1});
+    }
+
     shared_ptr<KFormCoefficientFunction>
     ExteriorDerivativeCompactKFormWithView(
         shared_ptr<KFormCoefficientFunction> form,
@@ -251,7 +278,9 @@ namespace kforms_internal
     {
         const int dim = input.dim;
         const int output_degree = input.degree + 1;
-        auto independent = TryNativeFEExteriorDerivative(form, input);
+        auto independent = TryNativeHCurlExteriorDerivativeSquared(form, input);
+        if (!independent)
+            independent = TryNativeFEExteriorDerivative(form, input);
         if (!independent)
             independent = IsConstantZero(input.independent)
                               ? ZeroCF(Array<int>{int(

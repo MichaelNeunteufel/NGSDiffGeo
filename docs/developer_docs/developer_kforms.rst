@@ -190,8 +190,11 @@ when the FE space, value evaluator and form representation agree. A scalar
 ``H1`` zero-form uses ``grad``, an ``HCurl`` one-form uses ``curl``, and a 3D
 ``HDiv`` flux two-form constructed as ``TwoForm(q)`` uses ``div``. The result
 retains the original form for symbolic differentiation and replacement.
-GridFunction evaluation on true boundaries and general coefficient
-expressions continues through the corresponding ambient derivative path.
+The ``HCurl`` and ``HDiv`` proxy paths support real and complex spaces.
+Applying ``d`` to the native curl of a 3D ``HCurl`` proxy gives a zero
+three-form and retains the intermediate two-form for replacement.
+Complex GridFunctions, GridFunction evaluation on true boundaries, and
+general coefficient expressions use the ambient derivative path.
 
 Compact trace contracts the first physical axis of each block. Internal form
 bases encode axes in little-endian order, so that physical first axis has the

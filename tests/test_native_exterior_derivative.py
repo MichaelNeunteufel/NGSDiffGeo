@@ -118,6 +118,51 @@ def test_exterior_derivative_of_trial_and_test_functions(space_type, degree, cur
     _assert_same_matrix(actual.mat, reference.mat)
 
 
+@pytest.mark.parametrize(
+    "space_type, degree", [(ng.HCurl, 1), (ng.HDiv, 2)], ids=["HCurl", "HDiv"]
+)
+@pytest.mark.parametrize("curved", [False, True], ids=["affine", "curved"])
+def test_exterior_derivative_of_complex_proxies(space_type, degree, curved):
+    mesh = _mesh(curved)
+    space = space_type(mesh, order=2, complex=True)
+    trial, test = space.TnT()
+    dtrial = _independent(dg.d(_as_form(trial, degree)))
+    dtest = _independent(dg.d(_as_form(test, degree)))
+    native_trial = _native_derivative(trial, degree)
+    native_test = _native_derivative(test, degree)
+    assert dtrial.is_complex == native_trial.is_complex
+    assert dtest.is_complex == native_test.is_complex
+
+    weight = 1 + 2j * ng.x
+    actual = ng.BilinearForm(space)
+    actual += ng.InnerProduct(weight * dtrial, dtest) * ng.dx
+    actual.Assemble()
+
+    reference = ng.BilinearForm(space)
+    reference += ng.InnerProduct(weight * native_trial, native_test) * ng.dx
+    reference.Assemble()
+
+    _assert_same_matrix(actual.mat, reference.mat)
+
+
+@pytest.mark.parametrize("complex_space", [False, True], ids=["real", "complex"])
+def test_hcurl_proxy_exterior_derivative_squared_retains_intermediate(complex_space):
+    mesh = _mesh(curved=True)
+    space = ng.HCurl(mesh, order=2, complex=complex_space)
+    derivative = dg.d(dg.OneForm(space.TrialFunction()))
+    squared = dg.d(derivative)
+
+    assert squared.degree == 3
+    assert squared.dim_space == 3
+    assert tuple(squared.dims) == (3, 3, 3)
+    assert squared.is_complex == complex_space
+    assert ng.Integrate(ng.InnerProduct(squared.coef, squared.coef), mesh) == 0
+
+    replacement = dg.TwoForm((0, 0, ng.x), dim=3)
+    rebuilt = squared.Replace({derivative: replacement.coef})
+    assert_l2_close(rebuilt[0, 1, 2], ng.CF(1), mesh, tol=2e-11)
+
+
 def test_exterior_derivative_of_hcurl_retains_form_operand():
     mesh = _mesh(False)
     x, y, z = ng.x, ng.y, ng.z
