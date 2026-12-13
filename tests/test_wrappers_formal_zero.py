@@ -480,7 +480,7 @@ def test_covariant_form_derivative_rejects_formal_zero_kform(operator):
 
 
 @pytest.mark.parametrize("typed", [False, True], ids=["coefficient", "scalar-field"])
-def test_covariant_form_derivatives_preserve_concrete_scalar_input(typed):
+def test_covariant_form_derivatives_resolve_scalar_input_grade(typed):
     manifold = dg.RiemannianManifold(Id(3))
     scalar = dg.ScalarField(x, dim=3) if typed else x
 
@@ -488,8 +488,9 @@ def test_covariant_form_derivatives_preserve_concrete_scalar_input(typed):
     codifferential = manifold.delta_cov(scalar)
 
     assert (differential.degree_left, differential.degree_right) == (0, 1)
-    assert (codifferential.degree_left, codifferential.degree_right) == (0, 0)
-    assert codifferential.is_zero
+    assert isinstance(codifferential, dg.FormalZeroDoubleForm)
+    assert (codifferential.degree_left, codifferential.degree_right) == (-1, 0)
+    assert codifferential.dim_space == manifold.dim
 
 
 def test_d_cov_formal_preserves_degree_propagation():

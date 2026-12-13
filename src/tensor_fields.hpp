@@ -232,10 +232,16 @@ namespace ngfem
     shared_ptr<CoefficientFunction> ScaleCoefficientCF(
         shared_ptr<CoefficientFunction> value, shared_ptr<CoefficientFunction> scalar);
 
+    shared_ptr<CoefficientFunction> ZeroWithScalarType(FlatArray<int> shape, bool is_complex);
+
+    /// Conjugation retains the operand even when its current value is real.
+    shared_ptr<CoefficientFunction> SymbolicConjugateCF(
+        shared_ptr<CoefficientFunction> input);
+
     /// Native low-rank evaluators with reconstructible semantic operands.
     shared_ptr<CoefficientFunction> SymbolicMatrixProductCF(
         shared_ptr<CoefficientFunction> a, shared_ptr<CoefficientFunction> b);
-    shared_ptr<CoefficientFunction> SymbolicInnerProductCF(
+    shared_ptr<CoefficientFunction> SymbolicBilinearContractionCF(
         shared_ptr<CoefficientFunction> a, shared_ptr<CoefficientFunction> b);
     shared_ptr<CoefficientFunction> SymbolicMetricInnerProductCF(
         shared_ptr<CoefficientFunction> a,

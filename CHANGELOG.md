@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `InnerProduct` now conjugates the second argument uniformly for complex
+  fields. Dense and compact forms share the same convention. Review complex
+  weak forms that used the earlier bilinear pairing paths. `Trace`,
+  `SlotInnerProduct`, and the Hodge operators are complex-linear.
+- `Trace` and `InnerProduct` use the intrinsic metric for opposite-variance
+  pairs on facets and edges. Trace retains all free axes in ambient components.
+- Scalar block derivatives now start at grade `(0,0)` and enforce known
+  ambient dimensions. `delta_cov` on an empty block returns a formal zero
+  of selected degree `-1`. Concrete point derivative zeros retain scalar type.
+
 ## 0.3.1 — 2026-10-23
 
 - Restore pickling of form expression graphs with NGSolve 6.2.2608 by

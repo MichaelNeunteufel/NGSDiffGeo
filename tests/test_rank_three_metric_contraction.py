@@ -1,4 +1,4 @@
-"""The rank-three metric contraction stays bilinear and differentiable."""
+"""The rank-three metric pairing stays Hermitian and directionally differentiable."""
 
 import pickle
 
@@ -36,7 +36,7 @@ def test_rank_three_metric_contraction(variance, factor, make_unit_square_mesh):
     metrics = [inverse if digit == "1" else np.eye(2) for digit in variance]
 
     def reference(first):
-        return np.einsum("ijk,abc,ia,jb,kc->", first, b, *metrics)
+        return np.einsum("ijk,abc,ia,jb,kc->", first, b.conj(), *metrics)
 
     expected = reference(a) / metric_scale**power
     expected_direction = reference(direction) / metric_scale**power
@@ -72,7 +72,7 @@ def rank_three_case(request, make_unit_square_mesh, make_unit_cube_mesh):
     "realcompile",
     [pytest.param(False, id="graph"), pytest.param(True, marks=pytest.mark.native_jit, id="native")],
 )
-def test_rank_three_complex_bilinearity_3d(make_unit_cube_mesh, realcompile):
+def test_rank_three_complex_hermitian_pairing_3d(make_unit_cube_mesh, realcompile):
     mesh = make_unit_cube_mesh(maxh=0.8)
     point = mesh(0.27, 0.41, 0.63)
     shape = (3, 3, 3)
@@ -83,7 +83,7 @@ def test_rank_three_complex_bilinearity_3d(make_unit_cube_mesh, realcompile):
     inverse = np.linalg.inv(BASE_METRIC_3D)
 
     def reference(right):
-        return np.einsum("ijk,abc,ia,jb,kc->", a, right, inverse, inverse, inverse).item()
+        return np.einsum("ijk,abc,ia,jb,kc->", a, right.conj(), inverse, inverse, inverse).item()
 
     metric_scale = 1.7 + x
     metric = metric_scale * CF(tuple(BASE_METRIC_3D.flat), dims=(3, 3))

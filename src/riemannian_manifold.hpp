@@ -80,8 +80,8 @@ namespace ngfem
 
         shared_ptr<CoefficientFunction> P_F_g;
         shared_ptr<CoefficientFunction> P_E_g;
-        mutable shared_ptr<CoefficientFunction> P_F_g_T;
-        mutable shared_ptr<CoefficientFunction> P_E_g_T;
+        shared_ptr<CoefficientFunction> P_F_g_T;
+        shared_ptr<CoefficientFunction> P_E_g_T;
 
         mutable shared_ptr<TensorFieldCoefficientFunction> levi_civita_cov;
         mutable shared_ptr<TensorFieldCoefficientFunction> levi_civita_contra;
@@ -93,6 +93,8 @@ namespace ngfem
         };
 
         MetricPair SelectMetricPair(VorB vb, const char *error) const;
+        shared_ptr<CoefficientFunction> ContractionMatrix(
+            const MetricPair &metrics, VorB vb, bool first_covariant, bool second_covariant) const;
         void EnsureCurvature() const;
 
     public:

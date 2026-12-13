@@ -1395,6 +1395,17 @@ def _parse_compile_inner(compile_inner):
     raise ValueError("compile_inner must be False, None, or 'graph'")
 
 
+def _block_derivative_operand(M, tf, vb, operation):
+    _validate_manifold_form(M, tf, vb)
+    if isinstance(tf, (_CPP_DoubleForm, FormalZeroDoubleForm)):
+        return _with_scalar_dimension(tf, M.dim)
+    if isinstance(tf, numbers.Number):
+        tf = ngsolve.CF(tf)
+    if _is_scalarfield_like(tf):
+        return _scalar_as_doubleform(tf, M.dim)
+    raise TypeError(f"{operation} expects a DoubleForm or scalar coefficient")
+
+
 def _d_cov_formal(M, tf, slot="left", vb=ngsolve.VOL, *, compile_inner_graph=False):
     _validate_manifold_form(M, tf, vb)
     slot_id = _parse_slot(slot)
@@ -2203,38 +2214,28 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         ``compile_inner="graph"`` compiles the input expression graph shared by
         the gradient and connection terms. The default keeps the original path.
         """
-        compile_inner_graph = _parse_compile_inner(compile_inner)
-        if isinstance(tf, (_CPP_DoubleForm, FormalZeroDoubleForm)):
-            return _d_cov_formal(
-                self,
-                tf,
-                slot=slot,
-                vb=vb,
-                compile_inner_graph=compile_inner_graph,
-            )
-        if is_formal_zero(tf):
-            raise TypeError("d_cov expects a DoubleForm or scalar coefficient")
-        out = _CPP_RiemannianManifold.d_cov(self, tf, slot, vb, compile_inner_graph)
-        return as_doubleform(out, p=out.degree_left, q=out.degree_right, dim=self.dim)
+        tf = _block_derivative_operand(self, tf, vb, "d_cov")
+        return _d_cov_formal(
+            self,
+            tf,
+            slot=slot,
+            vb=vb,
+            compile_inner_graph=_parse_compile_inner(compile_inner),
+        )
 
     def delta_cov(self, tf, slot="left", vb=ngsolve.VOL, compile_inner=False):
         """Apply the covariant codifferential in one double-form slot.
 
         ``compile_inner`` has the same opt-in graph mode as :meth:`d_cov`.
         """
-        compile_inner_graph = _parse_compile_inner(compile_inner)
-        if isinstance(tf, (_CPP_DoubleForm, FormalZeroDoubleForm)):
-            return _delta_cov_formal(
-                self,
-                tf,
-                slot=slot,
-                vb=vb,
-                compile_inner_graph=compile_inner_graph,
-            )
-        if is_formal_zero(tf):
-            raise TypeError("delta_cov expects a DoubleForm or scalar coefficient")
-        out = _CPP_RiemannianManifold.delta_cov(self, tf, slot, vb, compile_inner_graph)
-        return as_doubleform(out, p=out.degree_left, q=out.degree_right, dim=self.dim)
+        tf = _block_derivative_operand(self, tf, vb, "delta_cov")
+        return _delta_cov_formal(
+            self,
+            tf,
+            slot=slot,
+            vb=vb,
+            compile_inner_graph=_parse_compile_inner(compile_inner),
+        )
 
     def ProjectDoubleForm(
         self,
@@ -2319,6 +2320,12 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         )
 
     def InnerProduct(self, tf1, tf2, vb=None, forms=False):
+        """Pair all slots with the selected metric, conjugating the second field.
+
+        The default selector is volume. Facet and edge selectors use intrinsic
+        contractions. For matching forms, ``forms=True`` divides by the
+        factorial of each alternating block degree.
+        """
         for operand in (tf1, tf2):
             _validate_manifold_form(self, operand, ngsolve.VOL if vb is None else vb)
         tf1, tf2 = _prepare_inner_product_operands(tf1, tf2, dim=self.dim, forms=forms)
@@ -2448,6 +2455,7 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         return as_tensorfield(out, dim=self.dim)
 
     def Trace(self, tf, vb=None, index1=0, index2=1, l=None):
+        """Contract the selected pair complex-linearly and retain the ambient free slots."""
         if is_formal_zero(tf) or isinstance(tf, (DoubleForm, _CPP_DoubleForm)):
             return _trace_formal(self, tf, vb=vb, index1=index1, index2=index2, l=l)
 

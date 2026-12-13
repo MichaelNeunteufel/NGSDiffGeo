@@ -61,14 +61,6 @@ namespace ngfem
                 throw Exception(std::string(name) + ": VorB must be VOL, BND, or BBND");
         }
 
-        shared_ptr<CoefficientFunction> ZeroWithScalarType(FlatArray<int> shape, bool is_complex)
-        {
-            // Scaling preserves complex metadata on NGSolve's real shaped zero.
-            auto zero = ZeroCF(shape);
-            return is_complex ? ScaleCoefficientCF(zero, MakeConstantCoefficientFunction(Complex(1.0)))
-                              : zero;
-        }
-
         void ValidateProjectionMode(int mode, int maximum, const char *name)
         {
             if (mode < 0 || mode > maximum)
@@ -248,6 +240,24 @@ namespace ngfem
             return src;
         }
 
+        shared_ptr<DoubleFormCoefficientFunction> BlockDerivativeOperand(
+            const shared_ptr<CoefficientFunction> &field, int dim, const char *name)
+        {
+            if (auto form = dynamic_pointer_cast<DoubleFormCoefficientFunction>(field))
+                if (form->DimensionOfSpace() != 0)
+                    return form;
+            if (!field || field->Dimensions().Size() != 0)
+                throw Exception(string(name) + ": expected DoubleForm or scalar field");
+            if (auto tensor = dynamic_pointer_cast<TensorFieldCoefficientFunction>(field))
+            {
+                ValidateTensorInput(tensor, dim, name);
+                // Keep scalar forms as semantic operands after changing metadata.
+                return DoubleFormCF(
+                    ScaleCoefficientCF(field, MakeConstantCoefficientFunction(1.0)), 0, 0, dim);
+            }
+            return DoubleFormCF(field, 0, 0, dim);
+        }
+
         enum class CovOp
         {
             Exterior,
@@ -282,6 +292,20 @@ namespace ngfem
             if (slot != 0 && slot != 1)
                 throw Exception(string(name) + ": slot must be 0/1 or 'left'/'right'");
 
+            const int degree = slot == 0 ? p : q;
+            const bool is_complex = tf->IsComplex();
+            if (op == CovOp::Exterior && degree + 1 > intrinsic_dim)
+                return kforms_internal::ZeroDoubleFormWithScalarType(
+                    p + (slot == 0), q + (slot == 1), dim, is_complex);
+            if (op == CovOp::Codifferential)
+            {
+                if (degree == 0)
+                    return kforms_internal::ZeroDoubleFormWithScalarType(p, q, dim, is_complex);
+                if (intrinsic_dim == 0)
+                    return kforms_internal::ZeroDoubleFormWithScalarType(
+                        p - (slot == 0), q - (slot == 1), dim, is_complex);
+            }
+
             auto cov_der = M.CovDerivative(tf, vb, compile_inner);
 
             auto project_if_needed = [&](shared_ptr<DoubleFormCoefficientFunction> df)
@@ -294,11 +318,6 @@ namespace ngfem
 
             if (op == CovOp::Exterior)
             {
-                if (slot == 0 && p + 1 > intrinsic_dim)
-                    return ZeroDoubleForm(p + 1, q, dim);
-                if (slot == 1 && q + 1 > intrinsic_dim)
-                    return ZeroDoubleForm(p, q + 1, dim);
-
                 int total = p + q + 1;
 
                 if (slot == 0)
@@ -325,11 +344,6 @@ namespace ngfem
                     alt, make_shared<ConstantCoefficientFunction>(scale));
                 return project_if_needed(DoubleFormCF(out, p, q + 1, dim));
             }
-
-            if (slot == 0 && p == 0)
-                return ZeroDoubleForm(0, q, dim);
-            if (slot == 1 && q == 0)
-                return ZeroDoubleForm(p, 0, dim);
 
             if (slot == 0)
             {
@@ -476,9 +490,11 @@ namespace ngfem
             g_E = TensorProduct(g_tv_lower, g_tv_lower);
             g_E_inv = TensorProduct(g_tv, g_tv);
             P_E_g = TensorProduct(g_tv, g_tv_lower);
+            P_E_g_T = TransposeCF(P_E_g);
         }
 
         P_F_g = IdentityCF(dim) - TensorProduct(g_nv, Lower(g_nv));
+        P_F_g_T = TransposeCF(P_F_g);
     }
 
     void RiemannianManifold::EnsureCurvature() const
@@ -588,6 +604,21 @@ namespace ngfem
         default:
             throw Exception(error);
         }
+    }
+
+    shared_ptr<CoefficientFunction> RiemannianManifold::ContractionMatrix(
+        const MetricPair &metrics, VorB vb, bool first_covariant, bool second_covariant) const
+    {
+        if (first_covariant == second_covariant)
+            return first_covariant ? metrics.inverse : metrics.metric;
+        if (vb == VOL)
+            return nullptr;
+
+        // Columns pair with the first slot and rows with the second.
+        // Project a vector by P and a covector by its transpose.
+        if (vb == BND)
+            return first_covariant ? P_F_g_T : P_F_g;
+        return first_covariant ? P_E_g_T : P_E_g;
     }
 
     shared_ptr<TensorFieldCoefficientFunction> RiemannianManifold::Raise(shared_ptr<TensorFieldCoefficientFunction> tf, size_t index, VorB vb) const
@@ -778,8 +809,6 @@ namespace ngfem
 
         auto current = tf;
         const auto &cov_ind = tf->GetCovariantIndices();
-        if (!P_F_g_T)
-            P_F_g_T = TransposeCF(P_F_g);
         for (size_t i = 0; i < m.Rank(); ++i)
         {
             auto proj = (cov_ind[i] == '1') ? P_F_g : P_F_g_T;
@@ -806,10 +835,6 @@ namespace ngfem
         auto current = tf;
         const auto &cov_ind = tf->GetCovariantIndices();
         auto edge_proj = P_E_g;
-        if (!P_F_g_T)
-            P_F_g_T = TransposeCF(P_F_g);
-        if (edge_proj && !P_E_g_T)
-            P_E_g_T = TransposeCF(edge_proj);
 
         if (mode == 1)
         {
@@ -891,18 +916,19 @@ namespace ngfem
 
         const auto metrics = SelectMetricPair(
             vb, "IP: VorB must be VOL, BND, or BBND");
-        const auto &metric = metrics.metric;
         const auto &metric_inv = metrics.inverse;
         const bool point_stratum = dim == 2 && vb == BBND;
-        auto pairing_matrix = [&](size_t axis) -> shared_ptr<CoefficientFunction>
+        auto pairing_matrix = [&](size_t axis, bool transpose = false) -> shared_ptr<CoefficientFunction>
         {
             // One zero factor annihilates the entire point pairing. Keep
             // direct contractions on the other axes to spare index labels.
             if (point_stratum && axis != 0)
                 return nullptr;
-            if (cov_ind1[axis] == cov_ind2[axis])
-                return cov_ind1[axis] == '1' ? metric_inv : metric;
-            return point_stratum ? P_E_g : nullptr;
+            const bool left_covariant = cov_ind1[axis] == '1';
+            const bool right_covariant = cov_ind2[axis] == '1';
+            return transpose
+                       ? ContractionMatrix(metrics, vb, right_covariant, left_covariant)
+                       : ContractionMatrix(metrics, vb, left_covariant, right_covariant);
         };
 
         auto apply_form_scaling = [&](shared_ptr<ScalarFieldCoefficientFunction> result)
@@ -942,7 +968,7 @@ namespace ngfem
             Array<shared_ptr<CoefficientFunction>> metrics;
             Array<int> axes;
             for (size_t axis = 0; axis < cov_ind1.size(); ++axis)
-                if (auto matrix = pairing_matrix(axis))
+                if (auto matrix = pairing_matrix(axis, axis == 1))
                 {
                     metrics.Append(std::move(matrix));
                     axes.Append(int(axis));
@@ -951,8 +977,10 @@ namespace ngfem
                 ScalarFieldCF(SymbolicMetricInnerProductCF(c1, c2, metrics, axes), dim));
         }
 
-        if (vb == VOL && !forms && cov_ind1 == "111" && cov_ind2 == "111")
-            return ScalarFieldCF(SymbolicCovariantRankThreeInnerProductCF(c1, c2, metric_inv), dim);
+        auto conjugated_c2 = SymbolicConjugateCF(c2);
+        if (vb == VOL && cov_ind1 == "111" && cov_ind2 == "111")
+            return apply_form_scaling(ScalarFieldCF(
+                SymbolicCovariantRankThreeInnerProductCF(c1, conjugated_c2, metric_inv), dim));
 
         auto meta = c1->Meta();
         string signature_c1 = meta.Sig();
@@ -960,20 +988,34 @@ namespace ngfem
         string metric_signatures;
         Array<shared_ptr<CoefficientFunction>> cfs;
         cfs.Append(c1);
-        cfs.Append(c2);
+        cfs.Append(conjugated_c2);
 
+        auto left = c1;
         size_t fresh_count = 0;
         for (size_t i = 0; i < cov_ind1.size(); ++i)
         {
             auto matrix = pairing_matrix(i);
             if (!matrix)
                 continue;
+            if (meta.Rank() + fresh_count == MAX_SIGNATURE_LABELS)
+            {
+                if (meta.Rank() == MAX_SIGNATURE_LABELS &&
+                    (c1->IsZeroCF() || c2->IsZeroCF()))
+                    return apply_form_scaling(ScalarFieldCF(
+                        ZeroWithScalarType(Array<int>{}, c1->IsComplex() || c2->IsComplex()), dim));
+
+                // Stage additional metric factors to keep each einsum within
+                // the label budget while retaining the original left operand.
+                left = TensorFieldCF(ApplyMetricToAxis(left, matrix, i), meta);
+                continue;
+            }
             char fresh = meta.FreshLabel(fresh_count++);
             signature_c2[i] = fresh;
-            metric_signatures += "," + string(1, signature_c1[i]) + string(1, fresh);
+            metric_signatures += "," + string(1, fresh) + string(1, signature_c1[i]);
             cfs.Append(std::move(matrix));
         }
 
+        cfs[0] = left;
         auto result = ScalarFieldCF(
             SymbolicEinsumCF(signature_c1 + "," + signature_c2 + metric_signatures + "->", cfs),
             dim);
@@ -1127,7 +1169,7 @@ namespace ngfem
                 // The derivative has a covariant slot in the zero tangent space.
                 Array<int> shape{dim};
                 shape += c1->Dimensions();
-                auto zero = ZeroCF(shape);
+                auto zero = ZeroWithScalarType(shape, c1->IsComplex());
                 if (meta.Rank() == 0)
                     return OneFormCF(zero);
                 return TensorFieldCF(zero, meta.Prepended(true));
@@ -1256,8 +1298,6 @@ namespace ngfem
         if (vb == BND)
         {
             const auto &cov_ind = result->GetCovariantIndices();
-            if (!P_F_g_T)
-                P_F_g_T = TransposeCF(P_F_g);
             for (size_t i = 0; i < cov_ind.size(); ++i)
             {
                 if (cov_ind[i] == '1')
@@ -1505,15 +1545,15 @@ namespace ngfem
 
         const auto metrics = SelectMetricPair(
             vb, "Trace: VorB must be VOL, BND, or BBND");
-        const auto &metric = metrics.metric;
-        const auto &metric_inv = metrics.inverse;
 
         auto m = tf->Meta();
         if (std::max(index1, index2) >= m.Rank())
             throw Exception("Trace: index out of range");
 
         auto mout = m.Erased2(index1, index2);
-        if (dim == 2 && vb == BBND && m.Rank() == MAX_SIGNATURE_LABELS)
+        auto trace_matrix = ContractionMatrix(metrics, vb, m.Covariant(index1), m.Covariant(index2));
+        if (m.Rank() == MAX_SIGNATURE_LABELS && trace_matrix &&
+            ((dim == 2 && vb == BBND) || (vb != VOL && tf->IsZeroCF())))
         {
             Array<int> shape(mout.Rank());
             shape = dim;
@@ -1525,20 +1565,16 @@ namespace ngfem
 
         shared_ptr<CoefficientFunction> result;
 
-        const bool cov1 = m.Covariant(index1);
-        const bool mixed = cov1 != m.Covariant(index2);
-        const bool direct_trace = mixed && !(dim == 2 && vb == BBND);
-        const auto &trace_matrix = mixed ? P_E_g : (cov1 ? metric_inv : metric);
-
         if (m.Rank() == 2)
         {
-            auto native_trace = direct_trace
-                                    ? SymbolicTraceCF(tf)
-                                    : SymbolicInnerProductCF(trace_matrix, tf);
+            auto component_matrix = ContractionMatrix(metrics, vb, m.Covariant(1), m.Covariant(0));
+            auto native_trace = component_matrix
+                                    ? SymbolicBilinearContractionCF(component_matrix, tf)
+                                    : SymbolicTraceCF(tf);
             return ScalarFieldCF(native_trace, dim);
         }
 
-        if (direct_trace)
+        if (!trace_matrix)
         {
             std::string sigmod = sig;
             sigmod[index2] = sigmod[index1];
@@ -1920,8 +1956,6 @@ namespace ngfem
             mix = IdentityCF(dim);
             break;
         case BND:
-            if (!P_F_g_T)
-                P_F_g_T = TransposeCF(P_F_g);
             mix = P_F_g_T;
             break;
         default:
@@ -2103,13 +2137,7 @@ void ExportRiemannianManifold(py::module m)
              { return self->Coderivative(a); }, "Exterior coderivative of a k-form using the manifold metric", py::arg("a"))
         .def("d_cov", [parse_slot](shared_ptr<RiemannianManifold> self, shared_ptr<CoefficientFunction> tf, py::object slot, VorB vb, bool compile_inner)
              {
-                 shared_ptr<DoubleFormCoefficientFunction> df;
-                 if (auto dform = dynamic_pointer_cast<DoubleFormCoefficientFunction>(tf))
-                     df = dform;
-                 else if (tf && tf->Dimensions().Size() == 0)
-                     df = DoubleFormCF(tf, 0, 0, self->Dimension());
-                 else
-                     throw Exception("d_cov: expected DoubleForm or scalar field");
+                 auto df = BlockDerivativeOperand(tf, self->Dimension(), "d_cov");
                  int slot_id = parse_slot(slot, "d_cov");
                  if (slot_id == 0)
                      return self->CovExteriorDerivative1(df, vb, compile_inner);
@@ -2118,13 +2146,7 @@ void ExportRiemannianManifold(py::module m)
                  throw Exception("d_cov: slot must be 0/1 or 'left'/'right'"); }, "Exterior covariant derivative of a double-form", py::arg("tf"), py::arg("slot") = "left", py::arg("vb") = VOL, py::arg("compile_inner") = false)
         .def("delta_cov", [parse_slot](shared_ptr<RiemannianManifold> self, shared_ptr<CoefficientFunction> tf, py::object slot, VorB vb, bool compile_inner)
              {
-                 shared_ptr<DoubleFormCoefficientFunction> df;
-                 if (auto dform = dynamic_pointer_cast<DoubleFormCoefficientFunction>(tf))
-                     df = dform;
-                 else if (tf && tf->Dimensions().Size() == 0)
-                     df = DoubleFormCF(tf, 0, 0, self->Dimension());
-                 else
-                     throw Exception("delta_cov: expected DoubleForm or scalar field");
+                 auto df = BlockDerivativeOperand(tf, self->Dimension(), "delta_cov");
                  int slot_id = parse_slot(slot, "delta_cov");
                  if (slot_id == 0)
                      return self->CovCodifferential1(df, vb, compile_inner);

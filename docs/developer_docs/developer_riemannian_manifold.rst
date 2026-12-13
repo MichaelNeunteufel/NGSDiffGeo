@@ -123,13 +123,18 @@ non-scalar NGSolve coefficient retains NGSolve's native matrix/vector-product
 behavior and returns an untyped coefficient, since no output variance can be
 inferred.
 
-``Trace`` contracts two selected tensor axes. Opposite-variance axes contract
-directly. Equal-variance axes insert the appropriate metric. A double-form
-trace repeatedly contracts the first left and right axes and returns a scalar
-only after both degrees reach zero. ``TraceSigma`` raises both axes of its
-``(1,1)`` sigma operand and contracts one left/right pair. ``SlotInnerProduct``
-is the complete double-form trace, with factorial normalization when
-``forms=True``.
+``Trace`` contracts two selected tensor axes and preserves the order,
+variance, and ambient components of the free axes. Two covariant axes use
+the selected inverse metric, and two contravariant axes use the selected
+metric. Opposite-variance axes contract directly on ``VOL``. On ``BND``
+and ``BBND``, they contract intrinsically with the metric tangent
+projector :math:`P_D=g_D^{-1}g_D`. For an upper/lower slot pair this is
+:math:`(P_D)^j{}_i A^i{}_j`. A double-form trace repeatedly contracts
+the first left and right axes and returns a scalar once both degrees
+reach zero. ``TraceSigma`` raises both axes of its ``(1,1)`` sigma operand
+and contracts one left/right pair. ``SlotInnerProduct`` is the complete
+double-form trace, with factorial normalization when ``forms=True``.
+Both ``Trace`` and ``SlotInnerProduct`` are complex-linear.
 
 ``Contraction`` removes one tensor axis by pairing it with a vector. A
 contravariant tensor axis inserts the metric before contraction.
@@ -137,10 +142,17 @@ contravariant tensor axis inserts the metric before contraction.
 primitive. ``Transpose`` is an axis permutation and therefore permutes both
 component values and covariance metadata.
 
-Tensor inner products pair every axis. Axes with opposite variance contract
-directly. Equal-variance pairs insert one metric or inverse metric. With
-``forms=True``, k-form and double-form overloads apply the appropriate
-factorial normalization.
+``InnerProduct(A, B)`` pairs every axis using the same intrinsic
+contraction rule. With a real Riemannian metric the pairing is Hermitian,
+linear in ``A`` and conjugate-linear in ``B``. The ``forms=True``
+option divides by ``k!`` for k-forms or ``p! q!`` for double forms,
+with identical semantics for dense and compact inputs. In a complex weak
+form, pass the trial quantity first and the test quantity second.
+
+The Hodge star is complex-linear. With the normalized ordinary form pairing,
+:math:`\alpha\wedge\star\overline{\beta}
+=\langle\alpha,\beta\rangle\,\omega_g`.
+The corresponding real formula omits the conjugation.
 
 
 Semantic expression graphs
@@ -166,9 +178,10 @@ semantic operands, such as rejecting a test proxy hidden by native zero
 simplification, uses ``TraverseSemanticDAG``.
 
 Low-rank metric products, inner products, traces, and matrix transposes use
-specialized semantic nodes with native evaluators. This preserves the same
-``Diff`` and ``Replace`` contract without routing common rank-one and rank-two
-operations through a generalized einsum. Numerical evaluators may unwrap one
+specialized semantic nodes with native evaluators. Real rank-one and rank-two
+products use the native fast path. For complex data the bilinear contraction
+uses einsum, with an explicit symbolic conjugation on the second operand of
+the Hermitian pairing. These paths preserve ``Diff`` and ``Replace``. Numerical evaluators may unwrap one
 semantic layer, but recursive unwrapping during construction is forbidden: it
 would repeatedly traverse shared descendants and turn linear DAG rebuilding
 into quadratic work.
@@ -217,8 +230,16 @@ an integrator requests SIMD. Ordinary evaluation and ``compile_inner="graph"``
 are supported. Native code generation with ``realcompile=True`` is unavailable
 for the consistent tangent. The three-dimensional edge operation is exposed
 through ``CovDerivative``. ``CovDiv``, ``d_cov``, and ``delta_cov`` also accept
-``BBND`` in 2D and use the zero tangent space at a vertex, with the usual
-double-form degree conventions.
+``BBND`` in 2D and use the zero tangent space at a vertex. The
+structural zeros retain the input scalar type and the resulting ambient
+component shape, variance, and form degrees.
+
+``d_cov`` and ``delta_cov`` treat a raw scalar coefficient, scalar
+field, or scalar double form as grade ``(0,0)``. An unknown scalar ambient
+dimension resolves to the manifold dimension. A known mismatch raises an
+error. The exterior operation raises the selected block degree by one.
+The codifferential of an empty block returns a formal zero whose selected
+degree is ``-1``.
 
 The Python options ``compile_inner=False`` and ``compile_inner=None`` preserve
 the original semantic input throughout the derivative graph.

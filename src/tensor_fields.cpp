@@ -146,6 +146,14 @@ namespace ngfem
     return SymbolicEinsumCF(sig + ",->" + sig, {value, scalar});
   }
 
+  shared_ptr<CoefficientFunction> ZeroWithScalarType(FlatArray<int> shape, bool is_complex)
+  {
+    // Scaling preserves complex metadata on NGSolve's real shaped zero.
+    auto zero = ZeroCF(shape);
+    return is_complex ? ScaleCoefficientCF(zero, MakeConstantCoefficientFunction(Complex(1.0)))
+                      : zero;
+  }
+
   static ngcore::RegisterClassForArchive<SymbolicSumCoefficientFunction,
                                          CoefficientFunction>
       reg_symbolic_sum;
@@ -185,23 +193,97 @@ namespace ngfem
     }
   };
 
+  class SymbolicConjugateCoefficientFunction
+      : public SymbolicExpressionCoefficientFunction
+  {
+    SymbolicConjugateCoefficientFunction(shared_ptr<CoefficientFunction> input,
+                                         shared_ptr<CoefficientFunction> value)
+        : SymbolicExpressionCoefficientFunction(
+              {input}, value->IsComplex() ? ConjCF(value) : value,
+              value->IsComplex() && !value->IsZeroCF() ? nullptr : value) {}
+
+    shared_ptr<CoefficientFunction> Rebuild(
+        const Array<shared_ptr<CoefficientFunction>> &inputs) const override
+    {
+      return SymbolicConjugateCF(inputs[0]);
+    }
+
+  public:
+    explicit SymbolicConjugateCoefficientFunction(shared_ptr<CoefficientFunction> input)
+        : SymbolicConjugateCoefficientFunction(input, NativeCoefficientValue(input)) {}
+
+    auto GetCArgs() const { return tuple{operands[0]}; }
+    string GetDescription() const override { return "SymbolicConjugateCF"; }
+    void GenerateCode(Code &code, FlatArray<int> inputs, int index) const override
+    {
+      if (evaluation_child)
+      {
+        SymbolicExpressionCoefficientFunction::GenerateCode(code, inputs, index);
+        return;
+      }
+      // The native node emits std::conj, which has no NGSolve SIMD overload.
+      code.Declare(index, Dimensions(), IsComplex());
+      for (int i = 0; i < Dimension(); ++i)
+      {
+        auto value = Var(inputs[0], i, Dimensions());
+        code.body += Var(index, i, Dimensions()).Assign(value.Func("Conj"), false);
+      }
+    }
+    Complex EvaluateComplex(const BaseMappedIntegrationPoint &ip) const override
+    {
+      return evaluator->EvaluateComplex(ip);
+    }
+    shared_ptr<CoefficientFunction> Diff(const CoefficientFunction *var,
+                                         shared_ptr<CoefficientFunction> dir) const override
+    {
+      if (this == var)
+        return dir;
+      auto differentiated = operands[0]->Diff(var, dir);
+      return IsConstantZero(differentiated)
+                 ? differentiated
+                 : SymbolicConjugateCF(differentiated);
+    }
+  };
+
+  shared_ptr<CoefficientFunction> SymbolicConjugateCF(
+      shared_ptr<CoefficientFunction> input)
+  {
+    RequireNonNull(input, "SymbolicConjugateCF");
+    return make_shared<SymbolicConjugateCoefficientFunction>(input);
+  }
+
+  static ngcore::RegisterClassForArchive<SymbolicConjugateCoefficientFunction,
+                                         CoefficientFunction>
+      reg_symbolic_conjugate;
+
+  // Use the native fast path for real data and a bilinear einsum for complex data.
+  static shared_ptr<CoefficientFunction> BilinearContraction(
+      shared_ptr<CoefficientFunction> a, shared_ptr<CoefficientFunction> b)
+  {
+    if (!b->IsComplex())
+      return InnerProduct(a, b);
+    const auto sig = SIGNATURE.substr(0, a->Dimensions().Size());
+    return EinsumCF(sig + "," + sig + "->", {a, b});
+  }
+
+  // Retain the archive type name used by existing rank-two trace graphs.
   class SymbolicInnerProductCoefficientFunction
       : public SymbolicExpressionCoefficientFunction
   {
     shared_ptr<CoefficientFunction> Rebuild(
         const Array<shared_ptr<CoefficientFunction>> &inputs) const override
     {
-      return SymbolicInnerProductCF(inputs[0], inputs[1]);
+      return SymbolicBilinearContractionCF(inputs[0], inputs[1]);
     }
 
   public:
     SymbolicInnerProductCoefficientFunction(shared_ptr<CoefficientFunction> a,
                                             shared_ptr<CoefficientFunction> b)
         : SymbolicExpressionCoefficientFunction(
-              {a, b}, InnerProduct(NativeCoefficientValue(a),
-                                   NativeCoefficientValue(b))) {}
+              {a, b}, BilinearContraction(NativeCoefficientValue(a),
+                                          NativeCoefficientValue(b))) {}
     auto GetCArgs() const { return tuple{operands[0], operands[1]}; }
-    string GetDescription() const override { return "SymbolicInnerProductCF"; }
+    string GetDescription() const override { return "SymbolicBilinearContractionCF"; }
     shared_ptr<CoefficientFunction> Diff(const CoefficientFunction *var,
                                          shared_ptr<CoefficientFunction> dir) const override
     {
@@ -211,10 +293,10 @@ namespace ngfem
       auto db = operands[1]->Diff(var, dir);
       shared_ptr<CoefficientFunction> result;
       if (!IsConstantZero(da))
-        result = SymbolicInnerProductCF(da, operands[1]);
+        result = SymbolicBilinearContractionCF(da, operands[1]);
       if (!IsConstantZero(db))
       {
-        auto term = SymbolicInnerProductCF(operands[0], db);
+        auto term = SymbolicBilinearContractionCF(operands[0], db);
         result = result ? SymbolicSumCF(result, term) : term;
       }
       return result ? result : ZeroCF(Dimensions());
@@ -273,7 +355,12 @@ namespace ngfem
         else
           throw Exception("SymbolicMetricInnerProductCF: metric axis must be 0 or 1");
       }
-      return InnerProduct(left, right);
+      auto product = BilinearContraction(
+          left, right->IsComplex() ? SymbolicConjugateCF(inputs[1]) : right);
+      if (product->IsZeroCF() && !product->IsComplex() &&
+          (inputs[0]->IsComplex() || inputs[1]->IsComplex()))
+        return ZeroWithScalarType(Array<int>{}, true);
+      return product;
     }
 
     shared_ptr<CoefficientFunction> Rebuild(
@@ -364,11 +451,11 @@ namespace ngfem
     return make_shared<SymbolicMatrixProductCoefficientFunction>(a, b);
   }
 
-  shared_ptr<CoefficientFunction> SymbolicInnerProductCF(
+  shared_ptr<CoefficientFunction> SymbolicBilinearContractionCF(
       shared_ptr<CoefficientFunction> a, shared_ptr<CoefficientFunction> b)
   {
-    RequireNonNull(a, "SymbolicInnerProductCF");
-    RequireNonNull(b, "SymbolicInnerProductCF");
+    RequireNonNull(a, "SymbolicBilinearContractionCF");
+    RequireNonNull(b, "SymbolicBilinearContractionCF");
     return make_shared<SymbolicInnerProductCoefficientFunction>(a, b);
   }
 

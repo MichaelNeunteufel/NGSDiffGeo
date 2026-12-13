@@ -527,7 +527,7 @@ namespace kforms_internal
             const std::string left_signature = SIGNATURE.substr(0, rank);
             const std::string right_signature = SIGNATURE.substr(rank, rank);
             std::string signature = left_signature + "," + right_signature;
-            Array<shared_ptr<CoefficientFunction>> inputs{left, right};
+            Array<shared_ptr<CoefficientFunction>> inputs{left, SymbolicConjugateCF(right)};
             for (int axis = 0; axis < rank; ++axis)
             {
                 signature += ",";
@@ -554,7 +554,7 @@ namespace kforms_internal
             auto right_value = AsCompactVector(right.independent, size);
             auto induced = InducedMetric(inverse_metric, basis);
             return SymbolicEinsumCF(
-                "i,j,ij->", {left_value, right_value, induced});
+                "i,j,ij->", {left_value, SymbolicConjugateCF(right_value), induced});
         }
 
         shared_ptr<CoefficientFunction> MakeCompactDoubleFormIPEvaluator(
@@ -581,7 +581,7 @@ namespace kforms_internal
                                                     right_basis);
             return SymbolicEinsumCF(
                 "ij,kl,ik,jl->",
-                {left_value, right_value, left_metric, right_metric});
+                {left_value, SymbolicConjugateCF(right_value), left_metric, right_metric});
         }
 
         class CompactKFormInnerProductCoefficientFunction

@@ -7,6 +7,9 @@
 // implementation. Private compact-form machinery belongs in kforms_detail.hpp
 namespace ngfem::kforms_internal
 {
+    shared_ptr<DoubleFormCoefficientFunction> ZeroDoubleFormWithScalarType(
+        int p, int q, int dim, bool is_complex);
+
     /// Return a normalized form inner product using independent components,
     /// or nullptr when either operand is not proven compact
     shared_ptr<CoefficientFunction> CompactKFormInnerProduct(

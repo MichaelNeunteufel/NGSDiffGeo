@@ -47,8 +47,9 @@ Mixed covariant Hessian
                          +\delta'_\nabla\delta_\nabla)\phi.
 
 Their output bigrades are respectively ``(p+1,q+1)`` and ``(p-1,q-1)``.
-The adjoint is a formal differential adjoint: it does not choose boundary
-conditions or include boundary terms in an assembled problem.
+The adjoint is formal with respect to the form-normalized Hermitian pairing
+for complex fields. Boundary terms and boundary conditions belong to the
+assembled problem.
 
 For a scalar, ``MixedCovHessian`` agrees in values with ``CovHessian``.
 For higher grades, it alternates within the two form slots, whereas

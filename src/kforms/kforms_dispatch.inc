@@ -19,7 +19,8 @@ shared_ptr<KFormCoefficientFunction> ZeroKForm(int k, int dim)
     return KFormCF(zero_cf, k, dim);
 }
 
-shared_ptr<DoubleFormCoefficientFunction> ZeroDoubleForm(int p, int q, int dim)
+shared_ptr<DoubleFormCoefficientFunction> kforms_internal::ZeroDoubleFormWithScalarType(
+    int p, int q, int dim, bool is_complex)
 {
     const int rank = CheckedDoubleFormRank(p, q, "ZeroDoubleForm");
     ValidateFormSpaceDimension(dim, rank == 0, "ZeroDoubleForm");
@@ -31,13 +32,18 @@ shared_ptr<DoubleFormCoefficientFunction> ZeroDoubleForm(int p, int q, int dim)
         const size_t compact_size =
             left->IndependentSize() * right->IndependentSize();
         return kforms_internal::DoubleFormFromIndependentCF(
-            ZeroCF(Array<int>{int(compact_size)}), p, q, dim);
+            ZeroWithScalarType(Array<int>{int(compact_size)}, is_complex), p, q, dim);
     }
     Array<int> dims;
     for (int i = 0; i < rank; ++i)
         dims.Append(dim);
-    auto zero_cf = ZeroCF(dims);
+    auto zero_cf = ZeroWithScalarType(dims, is_complex);
     return DoubleFormCF(zero_cf, p, q, dim);
+}
+
+shared_ptr<DoubleFormCoefficientFunction> ZeroDoubleForm(int p, int q, int dim)
+{
+    return kforms_internal::ZeroDoubleFormWithScalarType(p, q, dim, false);
 }
 
 shared_ptr<KFormCoefficientFunction> Wedge(shared_ptr<KFormCoefficientFunction> a, shared_ptr<KFormCoefficientFunction> b)

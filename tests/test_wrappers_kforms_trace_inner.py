@@ -625,6 +625,8 @@ def test_compact_metric_inner_product_metric_derivative_realcompiles(
 def test_compact_metric_inner_products_preserve_complex_values(
     make_unit_square_mesh,
 ):
+    from ngsolve import Conj
+
     mesh = make_unit_square_mesh(maxh=0.4)
     rm = dg.RiemannianManifold(
         CF((2 + x, 0.2, 0.2, 3 + y), dims=(2, 2))
@@ -635,7 +637,7 @@ def test_compact_metric_inner_products_preserve_complex_values(
     right = dg.Wedge(beta, alpha)
     result = rm.InnerProduct(left, right, forms=True)
     expected = 0.5 * dg.Einsum(
-        "ij,kl,ik,jl->", left, right, rm.G_inv, rm.G_inv
+        "ij,kl,ik,jl->", left, Conj(right), rm.G_inv, rm.G_inv
     )
 
     assert result.is_complex
