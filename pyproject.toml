@@ -3,7 +3,9 @@
 name = "ngsdiffgeo"
 dynamic = ["version"]
 dependencies = [
-  "ngsolve>=6.2.2608.post412.dev0",
+  # The extension shares the upstream C++ and pybind11 ABI.
+  "ngsolve==6.2.2608.post471.dev0",
+  "netgen-mesher==6.2.2608.post129.dev0",
   "mkl<2026; platform_system == 'Linux' and platform_machine == 'x86_64'",
 ]
 # version = "0.0.1.dev6"
@@ -12,17 +14,15 @@ description = "Differential geometry tools for NGSolve"
 urls = {github="https://github.com/MichaelNeunteufel/NGSDiffGeo"}
 readme = "README.md"
 requires-python = ">=3.10"
-# dependencies = [] # ngsolve will be added automatically
-# dynamic = ["dependencies"]
 classifiers = [
   "License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)",
 ]
 
-# Update NGSolve when you rely on newer features, but keep the '>=' to allow also newer versions
-# Maybe you also need to add other requirements to build your package
+# Keep the pip build SDK and wheel runtime on the same upstream releases.
 [build-system]
 requires = [
-            "ngsolve>=6.2.2608.post412.dev0",
+            "ngsolve==6.2.2608.post471.dev0",
+            "netgen-mesher==6.2.2608.post129.dev0",
             "scikit-build-core>=0.9.0",
             "setuptools>=80",
             "setuptools-scm>=8",
@@ -77,7 +77,7 @@ auditwheel repair --plat manylinux_2_28_x86_64 --only-plat \
 """
 
 [tool.cibuildwheel.macos]
-environment = {MACOSX_DEPLOYMENT_TARGET="10.15"}
+environment = {MACOSX_DEPLOYMENT_TARGET="10.15", _PYTHON_HOST_PLATFORM="macosx-10.15-universal2"}
 repair-wheel-command = ""
 archs = ["universal2"]
 # The Intel slice is exercised separately on a native Intel runner.

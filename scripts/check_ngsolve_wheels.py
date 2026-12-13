@@ -23,13 +23,14 @@ def _read_toml(path):
     return loads(path.read_text())
 
 
-def ngsolve_requirement():
-    project = _read_toml(Path("pyproject.toml"))
-    specifier = SpecifierSet()
-    for dependencies in (project["project"]["dependencies"], project["build-system"]["requires"]):
-        (requirement,) = (r for r in map(Requirement, dependencies) if r.name == "ngsolve")
-        specifier &= requirement.specifier
-    return Requirement(f"ngsolve{specifier}")
+def upstream_requirement(project, name):
+    build = (Requirement(value) for value in project["build-system"]["requires"])
+    runtime = (Requirement(value) for value in project["project"]["dependencies"])
+    (build_requirement,) = (requirement for requirement in build if requirement.name == name)
+    (runtime_requirement,) = (requirement for requirement in runtime if requirement.name == name)
+    if build_requirement != runtime_requirement:
+        raise ValueError(f"{name}: build and runtime requirements must agree")
+    return build_requirement
 
 
 def build_versions(build, config):
@@ -63,7 +64,7 @@ def build_versions(build, config):
     return versions
 
 
-def missing_wheels(files, requirement, versions, deployment=(10, 15), glibc_minor=28):
+def wheel_coverage(files, requirement, versions, deployment=(10, 15), glibc_minor=28):
     linux = [f"manylinux_2_{minor}_x86_64" for minor in range(5, glibc_minor + 1)]
     linux += ["manylinux1_x86_64", "manylinux2010_x86_64", "manylinux2014_x86_64"]
     mac = [p for p in mac_platforms(deployment, "x86_64") if p.endswith("_universal2")]
@@ -75,42 +76,62 @@ def missing_wheels(files, requirement, versions, deployment=(10, 15), glibc_mino
         tags = set(cpython_tags(python, [tag], {"Linux": linux, "macOS": mac}[name]))
         targets[name, tag] = version, tags
 
+    coverage = {}
     for file in files:
         if file.get("yanked", False) is not False or not file["filename"].endswith(".whl"):
             continue
-        _, version, _, tags = parse_wheel_filename(file["filename"])
-        if version not in requirement.specifier:
+        name, version, _, tags = parse_wheel_filename(file["filename"])
+        if name != requirement.name or version not in requirement.specifier:
             continue
         requires_python = SpecifierSet(file.get("requires-python") or "")
-        for key, (python, target_tags) in list(targets.items()):
+        covered = coverage.setdefault(version, set())
+        for key, (python, target_tags) in targets.items():
             if python in requires_python and not tags.isdisjoint(target_tags):
-                del targets[key]
-    return sorted(targets)
+                covered.add(key)
+    return coverage
 
 
-if __name__ == "__main__":
-    requirement = ngsolve_requirement()
+def common_version(coverage, targets):
+    return max((version for version, covered in coverage.items() if covered == targets), default=None)
+
+
+def public_wheels(name):
     request = Request(
-        "https://pypi.org/simple/ngsolve/",
+        f"https://pypi.org/simple/{name}/",
         headers={"Accept": "application/vnd.pypi.simple.v1+json"},
     )
     with urlopen(request, timeout=30) as response:
-        files = json.load(response)["files"]
-    config = _read_toml(Path("pyproject.toml"))["tool"]["cibuildwheel"]
+        return json.load(response)["files"]
+
+
+if __name__ == "__main__":
+    project = _read_toml(Path("pyproject.toml"))
+    config = project["tool"]["cibuildwheel"]
     versions = build_versions(os.environ["CIBW_BUILD"], config)
     deployment = tuple(map(int, config["macos"]["environment"]["MACOSX_DEPLOYMENT_TARGET"].split(".")))
     glibc_minor = int(config["manylinux-x86_64-image"].split("_")[2])
     for (system, tag), version in versions.items():
         print(f"{system} {tag}: CPython {version}")
-    missing = missing_wheels(files, requirement, versions, deployment, glibc_minor)
-    if missing:
-        targets = ", ".join(f"{os_name} {tag}" for os_name, tag in missing)
-        print(f"Waiting for {requirement} wheels for {targets}")
-    else:
-        print(f"Public wheels cover all targets for {requirement}.")
+
+    targets = set(versions)
+    pinned = {}
+    for name in ("ngsolve", "netgen-mesher"):
+        requirement = upstream_requirement(project, name)
+        coverage = wheel_coverage(public_wheels(name), requirement, versions, deployment, glibc_minor)
+        selected = common_version(coverage, targets)
+        if selected is None:
+            print(f"Waiting for a single {requirement} version covering the full matrix.")
+            for version, covered in sorted(coverage.items()):
+                missing = ", ".join(f"{system} {tag}" for system, tag in sorted(targets - covered))
+                print(f"{version} still needs wheels for {missing}")
+        else:
+            pinned[name] = f"{name}=={selected}"
+            print(f"{pinned[name]} covers all {len(targets)} targets.")
+
     with open(os.environ["GITHUB_OUTPUT"], "a") as outputs:
-        print(f"available={str(not missing).lower()}", file=outputs)
-        print(f"requirement={requirement}", file=outputs)
+        print(f"available={str(len(pinned) == 2).lower()}", file=outputs)
+        print(f"requirement={pinned.get('ngsolve', '')}", file=outputs)
+        print(f"netgen_requirement={pinned.get('netgen-mesher', '')}", file=outputs)
         for name, output in (("macOS", "mac_python"), ("Linux", "linux_python")):
             selected = [str(version) for (system, _), version in versions.items() if system == name]
             print(f"{output}={json.dumps(selected)}", file=outputs)

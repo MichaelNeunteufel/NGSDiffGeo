@@ -3,7 +3,7 @@
 import argparse
 import ctypes
 from email.parser import Parser
-from importlib.metadata import distribution
+from importlib.metadata import PackageNotFoundError, distribution
 import os
 from pathlib import Path
 import platform
@@ -13,14 +13,47 @@ import sys
 import tempfile
 from zipfile import ZipFile
 
+from packaging.requirements import Requirement
 from packaging.tags import parse_tag, sys_tags
 from packaging.utils import parse_wheel_filename
 
 
 EXTENSION = "ngsdiffgeo/ngsdiffgeo.so"
 UPSTREAM_LIBRARY = re.compile(
-    r"^(lib(?:ng(?:solve|core|comp|fem|std|bla|la|bem|sfmm|lib)|netgen))[.-]"
+    r"^(lib(?:ng(?:solve|core|comp|fem|std|bla|la|bem|sbem|sfmm|lib|gui)|netgen))[.-]"
 )
+
+UPSTREAM_PACKAGES = ("ngsolve", "netgen-mesher")
+MPI_LIBRARY = re.compile(r"^(?:lib(?:mpi|mpich|open-rte|open-pal)|mpi\.)", re.I)
+
+
+def inspect_macho(path, arch, *, addon):
+    commands = subprocess.check_output(["otool", "-arch", arch, "-l", path], text=True)
+    (minimum,) = re.findall(
+        r"cmd LC_BUILD_VERSION\s+cmdsize \d+\s+platform (?:macos|1)\s+minos ([\d.]+)"
+        r"|cmd LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version ([\d.]+)",
+        commands, re.I,
+    )
+    deployment = tuple(map(int, (minimum[0] or minimum[1]).split(".")))
+    loader_paths = re.findall(r"cmd LC_RPATH\s+cmdsize \d+\s+path (.+?) \(offset", commands)
+    dependencies = re.findall(
+        r"cmd LC_(?:LOAD_(?:WEAK_)?DYLIB|REEXPORT_DYLIB|LOAD_UPWARD_DYLIB)\s+"
+        r"cmdsize \d+\s+name (.+?) \(offset",
+        commands,
+    )
+    if addon:
+        assert all(
+            entry.startswith(("@loader_path", "@executable_path", "/usr/lib/", "/System/Library/"))
+            for entry in loader_paths
+        ), (path, loader_paths)
+    assert all(
+        entry.startswith(("@loader_path/", "@rpath/", "@executable_path/", "/usr/lib/", "/System/Library/"))
+        for entry in dependencies
+    ), (path, dependencies)
+    print(f"Mach-O {arch} {path}: macOS {'.'.join(map(str, deployment))}; LC_RPATH {loader_paths}", flush=True)
+    for dependency in dependencies:
+        print(f"  loads {dependency}", flush=True)
+    return deployment, dependencies
 
 
 def inspect_wheel(path, target):
@@ -55,28 +88,19 @@ def inspect_wheel(path, target):
                 expected = {"arm64", "x86_64"} if target == "universal2" else {target}
                 assert set(architectures) == expected, architectures
                 for arch in sorted(expected):
-                    print(f"Inspecting Mach-O {arch}", flush=True)
-                    subprocess.run(["otool", "-arch", arch, "-L", binary], check=True)
-                    commands = subprocess.check_output(["otool", "-arch", arch, "-l", binary], text=True)
-                    deployment = [
-                        tuple(map(int, version.split(".")))
-                        for version in re.findall(
-                            r"cmd LC_BUILD_VERSION\s+cmdsize \d+\s+platform (?:macos|1)\s+minos (\d+\.\d+)",
-                            commands, re.I,
-                        ) + re.findall(r"cmd LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version (\d+\.\d+)", commands)
-                    ]
-                    assert deployment, commands
+                    deployment, _ = inspect_macho(binary, arch, addon=True)
                     for tag in filename_tags:
                         match = re.fullmatch(r"macosx_(\d+)_(\d+)_" + target, tag.platform)
                         assert match, tag
                         floor = tuple(map(int, match.groups()))
+                        if target == "universal2":
+                            assert floor == (10, 15), tag
                         if arch == "arm64":
                             floor = max(floor, (11, 0))
-                        assert max(deployment) <= floor, (arch, deployment, tag)
-                    print(commands, flush=True)
+                        assert deployment <= floor, (arch, deployment, tag)
 
 
-def loaded_upstream_libraries():
+def loaded_libraries():
     if sys.platform == "linux":
         paths = {line.split()[-1] for line in Path("/proc/self/maps").read_text().splitlines() if "/" in line}
     else:
@@ -86,7 +110,30 @@ def loaded_upstream_libraries():
             os.fsdecode(dyld._dyld_get_image_name(index))
             for index in range(dyld._dyld_image_count())
         }
-    return sorted({Path(path).resolve() for path in paths if UPSTREAM_LIBRARY.match(Path(path).name)})
+    return {Path(path).resolve() for path in paths}
+
+
+def inspect_macos_runtime(arch, loaded, package, upstream_distributions):
+    # dyld reports the actual paths after native execution. Inspect the active slice of
+    # every loaded native image owned by the upstream wheels, including OpenCASCADE.
+    upstream_files = {
+        Path(dist.locate_file(file)).resolve()
+        for dist in [*upstream_distributions, distribution("netgen-occt")]
+        for file in dist.files
+    }
+    extension = Path(package.locate_file(EXTENSION)).resolve()
+    assert extension in loaded, (extension, loaded)
+    mpi_loaded = sorted(path for path in loaded if MPI_LIBRARY.match(path.name))
+    assert set(mpi_loaded) <= upstream_files, mpi_loaded
+    deployment_floors = []
+    mpi_references = set()
+    for path in sorted((loaded & upstream_files) | {extension}):
+        deployment, dependencies = inspect_macho(path, arch, addon=path == extension)
+        deployment_floors.append(deployment)
+        mpi_references.update(name for name in dependencies if MPI_LIBRARY.match(Path(name).name))
+        print(f"dyld loaded {path}", flush=True)
+    print(f"Maximum add-on/SDK deployment target: {max(deployment_floors)}", flush=True)
+    print(f"MPI load commands: {sorted(mpi_references)}; loaded MPI images: {mpi_loaded}", flush=True)
 
 
 def smoke_runtime(arch, upstream_prefix, source):
@@ -114,14 +161,19 @@ def smoke_runtime(arch, upstream_prefix, source):
     for module in (ng, netgen):
         assert Path(module.__file__).resolve().is_relative_to(upstream_root), module.__file__
 
-    libraries = loaded_upstream_libraries()
+    loaded = loaded_libraries()
+    libraries = sorted(path for path in loaded if UPSTREAM_LIBRARY.match(path.name))
     assert any(path.name.startswith("libngsolve.") for path in libraries), libraries
     assert any(path.name.startswith("libngcore.") for path in libraries), libraries
     logical_names = {UPSTREAM_LIBRARY.match(path.name)[1] for path in libraries}
     assert len(logical_names) == len(libraries), libraries
     assert all(path.is_relative_to(upstream_root) for path in libraries), libraries
     if not source and upstream_prefix is None:
-        upstream_distributions = [distribution(name) for name in ("ngsolve", "netgen-mesher")]
+        upstream_distributions = [distribution(name) for name in UPSTREAM_PACKAGES]
+        requirements = [Requirement(value) for value in package.requires]
+        for upstream in upstream_distributions:
+            (requirement,) = (r for r in requirements if r.name == upstream.name.lower().replace("_", "-"))
+            assert str(requirement.specifier) == f"=={upstream.version}", (requirement, upstream.version)
         upstream_files = {
             Path(package.locate_file(file)).resolve()
             for package in upstream_distributions
@@ -144,6 +196,14 @@ def smoke_runtime(arch, upstream_prefix, source):
     assert dg.Wedge(alpha, beta)[0, 1](point) == 1
     assert manifold.InnerProduct(1j * alpha, 1j * alpha, forms=True)(point) == 1
     print("Native trace, wedge and complex pairing passed", flush=True)
+    if not source and upstream_prefix is None:
+        for name in (*UPSTREAM_PACKAGES, "netgen-occt", "ngsolve-openblas", "mkl", "numpy"):
+            try:
+                print(f"{name}=={distribution(name).version}", flush=True)
+            except PackageNotFoundError:
+                continue
+        if sys.platform == "darwin":
+            inspect_macos_runtime(actual_arch, loaded_libraries(), package, upstream_distributions)
 
 
 if __name__ == "__main__":
