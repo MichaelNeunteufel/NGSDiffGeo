@@ -15,6 +15,7 @@ We gratefully acknowledge support by the Austrian Science Foundation
    :caption: Getting Started
 
    install
+   pairings_and_migration
    license
 
 .. toctree::

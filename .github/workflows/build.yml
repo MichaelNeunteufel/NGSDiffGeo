@@ -2,6 +2,14 @@ name: Build, upload to PyPI, and deploy documentation
 
 on:
   workflow_dispatch:
+    inputs:
+      qualification:
+        description: Qualification path (neither option publishes)
+        type: choice
+        options:
+          - release-candidate
+          - pinned-linux
+        default: release-candidate
   push:
     branches:
       - main
@@ -17,16 +25,19 @@ env:
 jobs:
   upstream_wheels:
     name: Check public NGSolve wheels
+    if: inputs.qualification != 'pinned-linux'
     runs-on: ubuntu-latest
     outputs:
       available: ${{ steps.wheels.outputs.available }}
       requirement: ${{ steps.wheels.outputs.requirement }}
+      mac_python: ${{ steps.wheels.outputs.mac_python }}
+      linux_python: ${{ steps.wheels.outputs.linux_python }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: python -m pip install packaging pytest
+      - run: python -m pip install cibuildwheel==3.4.1 packaging pytest
       - run: python -m pytest -q scripts/test_check_ngsolve_wheels.py
       - id: wheels
         run: python scripts/check_ngsolve_wheels.py
@@ -34,10 +45,13 @@ jobs:
   source_tests:
     name: Test against the pinned NGSolve source and build docs
     needs: upstream_wheels
-    if: needs.upstream_wheels.outputs.available == 'false'
+    if: >-
+      !cancelled() && (inputs.qualification == 'pinned-linux' ||
+      needs.upstream_wheels.outputs.available == 'false')
     runs-on: ubuntu-24.04
     env:
       NGSOLVE_REVISION: 94201db545c9d7c4740bd54044c84df2dc3d8992
+      NETGEN_REVISION: 7420b2f995f7b4a584c16022b576b9074b274b03
       CMAKE_BUILD_PARALLEL_LEVEL: 2
     steps:
       - uses: actions/checkout@v6
@@ -51,7 +65,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build liblapacke-dev libocct-data-exchange-dev libocct-draw-dev occt-misc libtbb-dev pandoc
-          python -m pip install numpy pytest pybind11-stubgen -r docs/requirements.txt
+          python -m pip install numpy packaging pytest pybind11-stubgen -r docs/requirements.txt
       - name: Set paths for the NGSolve source installation
         run: |
           prefix="$RUNNER_TEMP/ngsolve-install"
@@ -61,6 +75,7 @@ jobs:
           echo "LD_LIBRARY_PATH=$prefix/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
           echo "$prefix/bin" >> "$GITHUB_PATH"
       - uses: actions/cache@v4
+        if: inputs.qualification != 'pinned-linux'
         id: upstream
         with:
           path: ${{ runner.temp }}/ngsolve-install
@@ -77,6 +92,8 @@ jobs:
       - name: Build and install NGSolve with its pinned Netgen submodule
         if: steps.upstream.outputs.cache-hit != 'true'
         run: |
+          test "$(git -C upstream-ngsolve rev-parse HEAD)" = "$NGSOLVE_REVISION"
+          git -C upstream-ngsolve submodule status --recursive
           cmake -S upstream-ngsolve -B "$RUNNER_TEMP/upstream-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$NGSOLVE_PREFIX" \
             -DPython3_EXECUTABLE="$(command -v python)" -DUSE_GUI=OFF -DUSE_OCC=ON \
@@ -96,22 +113,32 @@ jobs:
               assert Path(module.__file__).resolve().is_relative_to(prefix), module.__file__
           commit = ngsolve.__version__.split("-g")[1]
           assert os.environ["NGSOLVE_REVISION"].startswith(commit), ngsolve.__version__
-          print("NGSolve", ngsolve.__version__, "Netgen", netgen.__version__)
+          netgen_git_version = netgen.config.NETGEN_VERSION_GIT
+          netgen_commit = netgen_git_version.rsplit("-g", 1)[-1]
+          assert os.environ["NETGEN_REVISION"].startswith(netgen_commit), netgen_git_version
+          print("NGSolve", ngsolve.__version__, "Netgen", netgen_git_version, netgen.__version__)
           PY
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-            -DPython3_EXECUTABLE="$(command -v python)" -DCMAKE_INSTALL_PREFIX="$pythonLocation"
+            -DPython3_EXECUTABLE="$(command -v python)" \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/addon-install" \
+            -DSKBUILD_PLATLIB_DIR="$RUNNER_TEMP/addon-site"
           cmake --build build --target cpp_tests
           cmake --install build
           ctest --test-dir build --output-on-failure
-          python -m pytest -v -ra --tb=short --disable-warnings tests/
+          echo "PYTHONPATH=$RUNNER_TEMP/addon-site:$PYTHONPATH" >> "$GITHUB_ENV"
+          export PYTHONPATH="$RUNNER_TEMP/addon-site:$PYTHONPATH"
+          python scripts/qualify_wheel.py runtime --arch x86_64 --source --upstream-prefix "$NGSOLVE_PREFIX"
+          python -m pytest -ra --tb=short tests/ scripts/test_check_ngsolve_wheels.py
       - name: Build documentation with the tested source installation
-        run: make -C docs html
+        run: |
+          make -C docs html SPHINXOPTS="-W --keep-going"
+          python scripts/check_docs_links.py docs/_build/html
       - uses: actions/upload-artifact@v6
         with:
           name: sphinx-html
           path: docs/_build/html
       - name: Require public NGSolve wheels for a release tag
-        if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+        if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
         run: |
           echo "::error::Public NGSolve wheels are missing for the release matrix. Re-run this tag's workflow after the wheels are published."
           exit 1
@@ -123,7 +150,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - os: ubuntu-24.04
+            target: linux
+          - os: macos-15
+            target: universal2
 
     steps:
       - uses: actions/checkout@v6
@@ -133,11 +164,59 @@ jobs:
 
       - name: Build wheels
         uses: pypa/cibuildwheel@v3.4.1
+        env:
+          CIBW_BUILD_VERBOSITY: 1
+          # Refuse a different patch if a runner reuses an existing CPython.
+          CIBW_BEFORE_BUILD: >-
+            python -c 'import platform; actual = platform.python_version();
+            expected = ${{ matrix.target == 'linux' && needs.upstream_wheels.outputs.linux_python || needs.upstream_wheels.outputs.mac_python }};
+            assert actual in expected, (actual, expected)'
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Inspect wheel tags, architecture, symbols and loader commands
+        run: |
+          python -m pip install packaging
+          test "$(find wheelhouse -name '*.whl' -type f | wc -l)" -eq "$(wc -w <<< "$CIBW_BUILD")"
+          for selector in $CIBW_BUILD; do
+            test "$(find wheelhouse -name "*-${selector%-*}-${selector%-*}-*.whl" -type f | wc -l)" -eq 1
+          done
+          python scripts/qualify_wheel.py inspect --target "${{ matrix.target }}" wheelhouse/*.whl
 
       - uses: actions/upload-artifact@v6
         with:
-          name: cibw-wheels-${{ matrix.os }}-${{ strategy.job-index }}
+          name: cibw-wheels-${{ matrix.target }}
           path: ./wheelhouse/*.whl
+          if-no-files-found: error
+
+  intel_wheels:
+    name: Qualify universal2 x86_64 (Python ${{ matrix.python }})
+    needs: [upstream_wheels, build_wheels]
+    runs-on: macos-15-intel
+    strategy:
+      matrix:
+        python: ${{ fromJSON(needs.upstream_wheels.outputs.mac_python || '[]') }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: cibw-wheels-universal2
+          path: wheels
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: x64
+      - name: Install and exercise the Intel slice
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-env"
+          source "$RUNNER_TEMP/wheel-env/bin/activate"
+          abi=$(python -c 'import sys; print(sys.implementation.cache_tag.replace("cpython-", "cp"))')
+          set -- wheels/*-"$abi"-"$abi"-macosx_*_universal2.whl
+          test "$#" -eq 1 && test -f "$1"
+          python -m pip install --only-binary=:all: packaging "$1"
+          python scripts/qualify_wheel.py runtime --arch x86_64
 
   build_sdist:
     name: Build source distribution
@@ -151,8 +230,52 @@ jobs:
           fetch-tags: 'true'
           fetch-depth: 0
 
-      - name: Build sdist
-        run: pipx run build --sdist
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Build and verify the source distribution
+        run: |
+          python -m pip install build packaging pytest
+          python -m build --sdist
+          set -- dist/*.tar.gz
+          test "$#" -eq 1 && test -f "$1"
+          python - "$1" <<'PY'
+          from pathlib import PurePosixPath
+          import sys
+          import tarfile
+
+          with tarfile.open(sys.argv[1]) as archive:
+              paths = [PurePosixPath(member.name) for member in archive]
+          assert len({path.parts[0] for path in paths}) == 1
+          assert all(not ({".git", ".research", "AGENTS.md"} & set(path.parts)) for path in paths)
+          members = {str(PurePosixPath(*path.parts[1:])) for path in paths}
+          assert {"PKG-INFO", "src/_version.py", "tests/conftest.py", "pyproject.toml"} <= members
+          PY
+          mkdir "$RUNNER_TEMP/source"
+          tar -xf "$1" -C "$RUNNER_TEMP/source" --strip-components=1
+
+      - name: Build, install and test from the Git-free archive
+        working-directory: ${{ runner.temp }}/source
+        env:
+          GIT_CEILING_DIRECTORIES: ${{ runner.temp }}
+        run: |
+          if git rev-parse --show-toplevel; then
+            echo "The extracted sdist unexpectedly has Git metadata" >&2
+            exit 1
+          fi
+          python -m pip wheel --no-deps . --wheel-dir "$RUNNER_TEMP/sdist-wheel"
+          python -m pip install --only-binary=:all: "$RUNNER_TEMP"/sdist-wheel/*.whl
+          export LD_LIBRARY_PATH="$(python -c 'import sysconfig; print(sysconfig.get_path("data"))')/lib:${LD_LIBRARY_PATH:-}"
+          python - <<'PY'
+          from email.parser import Parser
+          from importlib.metadata import version
+          from pathlib import Path
+
+          source_version = Parser().parsestr(Path("PKG-INFO").read_text())["Version"]
+          assert version("ngsdiffgeo") == source_version
+          PY
+          python -m pytest -ra --tb=short tests/ scripts/test_check_ngsolve_wheels.py
 
       - uses: actions/upload-artifact@v6
         with:
@@ -220,9 +343,8 @@ jobs:
 
       - uses: actions/download-artifact@v7
         with:
-          pattern: cibw-wheels-ubuntu*
+          name: cibw-wheels-linux
           path: wheels
-          merge-multiple: true
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -233,7 +355,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install pytest "mkl<2026"
-          python -m pip install "$(ls wheels/*cp312*.whl | head -n 1)"
+          set -- wheels/*-cp312-cp312-manylinux_2_28_x86_64.whl
+          test "$#" -eq 1 && test -f "$1"
+          python -m pip install --only-binary=:all: "$1"
 
           echo "Installed packages:"
           python -m pip show ngsolve mkl ngsdiffgeo || true
@@ -266,7 +390,7 @@ jobs:
 
   publish_testpypi:
     name: Publish to TestPyPI
-    needs: [build_wheels, build_sdist, tests]
+    needs: [build_wheels, intel_wheels, build_sdist, tests]
     runs-on: ubuntu-latest
 
     # Publish every commit to main to TestPyPI
@@ -295,7 +419,7 @@ jobs:
 
   publish_pypi:
     name: Publish to PyPI
-    needs: [build_wheels, build_sdist, tests]
+    needs: [build_wheels, intel_wheels, build_sdist, tests, docs]
     runs-on: ubuntu-latest
 
     # Publish only version tags to PyPI.
@@ -344,9 +468,8 @@ jobs:
 
       - uses: actions/download-artifact@v7
         with:
-          pattern: cibw-wheels-ubuntu*
+          name: cibw-wheels-linux
           path: wheels
-          merge-multiple: true
 
       - name: List wheels
         run: |
@@ -356,7 +479,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install "mkl<2026"
-          python -m pip install "$(ls wheels/*cp312*.whl | head -n 1)"
+          set -- wheels/*-cp312-cp312-manylinux_2_28_x86_64.whl
+          test "$#" -eq 1 && test -f "$1"
+          python -m pip install --only-binary=:all: "$1"
 
           echo "Installed packages:"
           python -m pip show ngsolve mkl ngsdiffgeo || true
@@ -387,7 +512,8 @@ jobs:
         run: |
           python -c "import ngsolve; print('NGSolve import OK:', ngsolve.__version__)"
           python -c "import ngsdiffgeo; print('NGSDiffGeo import OK')"
-          make html
+          make html SPHINXOPTS="-W --keep-going"
+          python ../scripts/check_docs_links.py _build/html
 
       - name: Upload documentation artifact
         uses: actions/upload-artifact@v6
@@ -499,88 +625,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run deploy-docs.yml --repo "$GITHUB_REPOSITORY" --ref docs-site
-
-  # docs:
-  #   name: Build and Deploy Documentation
-  #   runs-on: ubuntu-latest
-  #   needs: [build_wheels, build_sdist, tests]
-  #   container: python:3.12
-
-  #   permissions:
-  #     pages: write
-  #     id-token: write
-  #     contents: read
-
-  #   environment:
-  #     name: github-pages
-  #     url: ${{ steps.deployment.outputs.page_url }}
-
-  #   steps:
-  #     - uses: actions/checkout@v6
-  #       with:
-  #         fetch-depth: 0
-  #         submodules: true
-  #         path: "NGSDiffGeo"
-
-  #     - name: Install dependencies
-  #       run: |
-  #         apt update -y && DEBIAN_FRONTEND="noninteractive" apt install -y git pandoc
-  #         python -m pip install --upgrade pip
-  #         python -m pip install -r "$GITHUB_WORKSPACE/NGSDiffGeo/docs/requirements.txt"
-  #         python -m pip install ipywidgets webgui_jupyter_widgets
-
-  #     - uses: actions/download-artifact@v7
-  #       with:
-  #         pattern: cibw-wheels-ubuntu*
-  #         path: wheels
-  #         merge-multiple: true
-
-  #     - name: List wheels
-  #       run: |
-  #         ls -R wheels
-
-  #     - name: Install ngsdiffgeo and expose MKL
-  #       run: |
-  #         python -m pip install --upgrade pip
-  #         python -m pip install "mkl<2026"
-  #         python -m pip install "$(ls wheels/*cp312*.whl | head -n 1)"
-
-  #         echo "Installed packages:"
-  #         python -m pip show ngsolve mkl ngsdiffgeo || true
-
-  #         MKL_DIR=$(python - <<'PY'
-  #         import pathlib
-  #         import site
-  #         import sys
-
-  #         roots = [pathlib.Path(sys.prefix)]
-  #         roots += [pathlib.Path(p) for p in site.getsitepackages()]
-
-  #         for root in roots:
-  #             if root.exists():
-  #                 for p in root.rglob("libmkl_rt.so.2"):
-  #                     print(p.parent)
-  #                     raise SystemExit(0)
-
-  #         raise SystemExit("libmkl_rt.so.2 not found")
-  #         PY
-  #         )
-
-  #         echo "Found MKL in: $MKL_DIR"
-  #         echo "LD_LIBRARY_PATH=$MKL_DIR:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
-
-  #     - name: Build docs with Sphinx
-  #       working-directory: NGSDiffGeo/docs
-  #       run: |
-  #         python -c "import ngsolve; print('NGSolve import OK:', ngsolve.__version__)"
-  #         python -c "import ngsdiffgeo; print('NGSDiffGeo import OK')"
-  #         make html
-
-  #     - name: Upload Pages artifact
-  #       uses: actions/upload-pages-artifact@v4
-  #       with:
-  #         path: NGSDiffGeo/docs/_build/html
-
-  #     - name: Deploy to GitHub Pages
-  #       id: deployment
-  #       uses: actions/deploy-pages@v5

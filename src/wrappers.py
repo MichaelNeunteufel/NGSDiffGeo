@@ -2426,6 +2426,7 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         return as_tensorfield(out, dim=self.dim)
 
     def LichnerowiczLaplacian(self, tf):
+        """Apply the volume Lichnerowicz Laplacian to a symmetric covariant rank-two tensor."""
         out = _CPP_RiemannianManifold.LichnerowiczLaplacian(self, tf)
         return as_tensorfield(out, dim=self.dim)
 

@@ -2,15 +2,37 @@
 
 ## Unreleased
 
-- `InnerProduct` now conjugates the second argument uniformly for complex
-  fields. Dense and compact forms share the same convention. Review complex
-  weak forms that used the earlier bilinear pairing paths. `Trace`,
-  `SlotInnerProduct`, and the Hodge operators are complex-linear.
-- `Trace` and `InnerProduct` use the intrinsic metric for opposite-variance
-  pairs on facets and edges. Trace retains all free axes in ambient components.
-- Scalar block derivatives now start at grade `(0,0)` and enforce known
-  ambient dimensions. `delta_cov` on an empty block returns a formal zero
-  of selected degree `-1`. Concrete point derivative zeros retain scalar type.
+- Requires NGSolve `6.2.2608.post412.dev0` or newer. The configured wheel
+  targets are CPython 3.11–3.13 on Linux x86-64 and macOS universal2.
+  Linux wheels target `manylinux_2_28_x86_64` through auditwheel.
+- Added double-form action, mixed covariant Hessian and formal adjoint,
+  divided metric powers and traces, trace-free projection, and a one-form
+  Lie derivative. K-forms and double forms can be built from independent
+  alternating components.
+- Ordinary exterior derivatives use the eligible native FE gradient, curl
+  and divergence evaluators, including complex HCurl and HDiv proxies.
+  Supported coordinate graphs use exact differentiation. The 3D edge
+  covariant derivative acts on the intrinsic restriction on tetrahedral
+  element edges.
+- Corrected the mapped-facet second fundamental form, full 3D matrix
+  incompatibility, and mixed vector/one-form cross products.
+- `InnerProduct` is linear in the first argument and conjugates the second
+  for dense and compact fields. In a complex weak form use
+  `M.InnerProduct(trial, test)`. To keep a bilinear one-form contraction,
+  use `dg.Einsum("ij,i,j->", M.G_inv, alpha.coef, beta.coef)` in volume.
+  `Trace`, `SlotInnerProduct` and the Hodge operators are complex-linear.
+  Use `pairing.Diff(test, direction)` for the real-parameter variation.
+- Opposite-variance trace and pairing on facets and edges use the intrinsic
+  metric. Use `vb=VOL` at a valid boundary point for the ambient contraction.
+  Trace retains the free axes in ambient components. In the double-form
+  Green boundary term the undifferentiated block keeps the ambient metric.
+- Scalar block derivatives enter at `(0,0)` and enforce known ambient
+  dimensions. For `zero = M.delta_cov(ng.x, slot="right")`,
+  inspect `(zero.degree_left, zero.degree_right, zero.dim_space)` for
+  `(0, -1, M.dim)`. The result participates in formal form algebra.
+  Concrete point derivative zeros retain scalar type.
+
+Further examples are in the [migration guide](https://michaelneunteufel.github.io/NGSDiffGeo/dev/pairings_and_migration.html).
 
 ## 0.3.1 — 2026-10-23
 

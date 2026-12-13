@@ -255,7 +255,7 @@ def test_hessecf_pure_gridfunction_smoke():
 
     assert hesse.dim == 4
     assert tuple(hesse.dims) == (2, 2)
-    assert len(values) == 4
+    assert values == pytest.approx((2, 0, 0, 0), abs=2e-7)
 
 
 def test_gradcf_and_hessecf_boundary_operators_smoke():
@@ -270,13 +270,16 @@ def test_gradcf_and_hessecf_boundary_operators_smoke():
     hesse_boundary = ngd.HesseCF(u, 2, True)
     assert hesse_boundary.dim == 4
     assert tuple(hesse_boundary.dims) == (2, 2)
-    _assembled_norm(fes, hesse_boundary[0, 0] * v, vb=BND)
+    native_hesse = u.Operator("hesseboundary")
+    for i in range(2):
+        for j in range(2):
+            _assert_zero_form(fes, (hesse_boundary[i, j] - native_hesse[i, j]) * v, vb=BND)
 
 
 def test_gradcf_tensor_valued_h1_proxy_prepends_derivative_index():
     mesh, _ = _mesh_and_space()
     fes = H1(mesh, order=2, dim=4)
-    u, _ = fes.TnT()
+    u, v = fes.TnT()
 
     grad_u = ngd.GradCF(u, 2)
     raw_grad_u = u.Operator("Grad")
@@ -284,6 +287,12 @@ def test_gradcf_tensor_valued_h1_proxy_prepends_derivative_index():
     assert grad_u.dim == 8
     assert tuple(grad_u.dims) == (2, 4)
     assert tuple(raw_grad_u.dims) == (4, 2)
+
+    # The native evaluator orders component before derivative direction.
+    for direction in range(2):
+        for component in range(4):
+            difference = grad_u[direction, component] - raw_grad_u[component, direction]
+            _assert_zero_form(fes, difference * v[component])
 
 
 def test_hessecf_product_without_symbolic_hesse_operator_fails_clearly():

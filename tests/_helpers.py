@@ -92,3 +92,20 @@ def get_diff_op(name, cf):
         chr1 = get_diff_op("christoffel", cf)
         return CF((CF((chr1), dims=(dim**2, dim)) * Inv(cf)), dims=(dim, dim, dim))
     raise ValueError(f"unsupported differential operator: {name}")
+
+
+def assert_benchmark_source_manifest(repository):
+    manifest = repository["source_manifest"]
+    assert manifest["algorithm"] == "sha256(relative-path NUL content NUL)"
+    assert len(manifest["sha256"]) == 64
+    int(manifest["sha256"], 16)
+    assert manifest["file_count"] == len(manifest["files"])
+    assert "benchmarks/benchmark_common.py" in manifest["files"]
+    assert "src/kforms_internal.hpp" in manifest["files"]
+    if repository["revision"] is None:
+        assert repository["tracked_changes"] is None
+        assert repository["tracked_diff_sha256"] is None
+        assert manifest["has_changes"] is None
+    else:
+        assert isinstance(repository["tracked_changes"], bool)
+        assert isinstance(manifest["has_changes"], bool)

@@ -185,16 +185,18 @@ left block followed by the combined right block. The exterior derivative is
 These conventions must agree with independent component formulas, not merely
 with another operator using the same permutation tables.
 
-For direct native FE operands, ``d`` uses the registered volume derivative
-when the FE space, value evaluator and form representation agree. A scalar
-``H1`` zero-form uses ``grad``, an ``HCurl`` one-form uses ``curl``, and a 3D
-``HDiv`` flux two-form constructed as ``TwoForm(q)`` uses ``div``. The result
-retains the original form for symbolic differentiation and replacement.
-The ``HCurl`` and ``HDiv`` proxy paths support real and complex spaces.
-Applying ``d`` to the native curl of a 3D ``HCurl`` proxy gives a zero
-three-form and retains the intermediate two-form for replacement.
-Complex GridFunctions, GridFunction evaluation on true boundaries, and
-general coefficient expressions use the ambient derivative path.
+For a direct FE operand, ``d`` can use its registered volume derivative
+when the operand has the primary volume value evaluator and the value and
+derivative shapes agree with the form degree. The supported adapters are
+scalar ``H1`` zero-forms (``grad``), ``HCurl`` one-forms (``curl``), and
+3D ``HDiv`` flux two-forms from ``TwoForm(q)`` (``div``). Direct ``H1``
+proxies and direct GridFunctions use this fast path for real spaces.
+``HCurl`` and ``HDiv`` proxies also support complex spaces. The result
+retains its operand for differentiation and replacement. Applying ``d`` to
+the native curl of a 3D ``HCurl`` proxy gives a zero three-form and retains
+the intermediate two-form for replacement. Complex ``H1`` proxies, complex
+GridFunctions and general coefficient expressions use the ambient fallback.
+The real GridFunction path also uses that fallback on true boundary rules.
 
 Compact trace contracts the first physical axis of each block. Internal form
 bases encode axes in little-endian order, so that physical first axis has the

@@ -72,7 +72,9 @@ exclude_patterns = [
 # -- Options for HTML output -------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
 
-nbsphinx_widgets_path = "https://cdn.jsdelivr.net/npm/@jupyter-widgets/html-manager@^1.0.1/dist/embed-amd.js"
+widget_cdn = "https://cdn.jsdelivr.net/npm"
+widget_manager = f"{widget_cdn}/@jupyter-widgets/html-manager@1.0.14/dist"
+nbsphinx_widgets_path = f"{widget_manager}/embed-amd.js"
 nbsphinx_widgets_options = {"priority": 500}
 nbsphinx_requirejs_path = (
     "https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js"
@@ -85,7 +87,25 @@ html_theme = "sphinx_rtd_theme"
 html_static_path = ["_static"]
 
 
+def _set_favicon(app, pagename, templatename, context, doctree):
+    context["favicon_url"] = "data:,"
+
+
 def setup(app):
-    app.add_js_file("webgui_jupyter_widgets.js", priority=450)
+    # The embedder defines these AMD modules inline. RequireJS still supplies
+    # their module URIs, which the manager uses to find its fonts.
+    app.add_js_file(
+        None,
+        priority=450,
+        body=(
+            'requirejs.config({paths: {'
+            f'"@jupyter-widgets/html-manager": "{widget_manager}/index",'
+            f'"@jupyter-widgets/html-manager/dist/libembed-amd": "{widget_manager}/libembed-amd",'
+            f'"anywidget": "{widget_cdn}/anywidget@0.11.0/dist/index"'
+            '}});'
+        ),
+    )
+    app.add_css_file("math-overflow.css")
+    app.connect("html-page-context", _set_favicon)
     app.add_js_file("version-switcher.js")
     app.add_css_file("version-switcher.css")

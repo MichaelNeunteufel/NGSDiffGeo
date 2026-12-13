@@ -105,6 +105,9 @@ independent variables. When the evaluator is exposed as a single input, the
 Jacobian with respect to that input is the identity; reverse differentiation
 uses this local rule. Directional ``Diff`` and Jacobians with respect to
 semantic wrapper operands reconstruct expressions from the retained operands.
+For nonholomorphic expressions the directional derivative uses a real
+parameter. See :doc:`../pairings_and_migration` for explicit real and
+imaginary directions and the limits of real-unit Jacobian columns.
 
 ``SymbolicEinsumCF`` retains its original operands for symbolic operations while
 removing metadata-only wrapper layers from the native evaluation inputs.

@@ -44,6 +44,7 @@ build-backend = "scikit_build_core.build"
 experimental = true
 metadata.version.provider = "scikit_build_core.metadata.setuptools_scm"
 sdist.include = ["src/_version.py"]
+sdist.exclude = ["/AGENTS.md", "/.research/**", "/**/AGENTS.md"]
 
 # Package builds only need the extension module. C++ tests are configured and
 # run separately with -DBUILD_TESTING=ON.
@@ -56,6 +57,9 @@ version_file = "src/_version.py"
 
 [tool.cibuildwheel]
 manylinux-x86_64-image = "manylinux_2_28"
+environment = {PIP_ONLY_BINARY="ngsolve,netgen-mesher"}
+test-requires = ["packaging"]
+test-command = "python {project}/scripts/qualify_wheel.py runtime"
 skip = """
   *_i686
   *musllinux*
@@ -63,12 +67,21 @@ skip = """
 """
 
 [tool.cibuildwheel.linux]
-repair-wheel-command = "mv {wheel} {dest_dir} && rename linux_x86_64 manylinux_2_28_x86_64.manylinux2014_x86_64 {dest_dir}/*-linux_x86_64*.whl"
+archs = ["x86_64"]
+# The excluded add-on dependencies are supplied by the upstream wheels.
+# Auditwheel checks the remaining ABI and writes both copies of the tag.
+repair-wheel-command = """
+auditwheel show {wheel} &&
+auditwheel repair --plat manylinux_2_28_x86_64 --only-plat \
+  --exclude 'libng*.so*' --exclude 'libnetgen*.so*' -w {dest_dir} {wheel}
+"""
 
 [tool.cibuildwheel.macos]
 environment = {MACOSX_DEPLOYMENT_TARGET="10.15"}
 repair-wheel-command = ""
 archs = ["universal2"]
+# The Intel slice is exercised separately on a native Intel runner.
+test-skip = ["*-macosx_universal2:x86_64"]
 
 [tool.pytest.ini_options]
 markers = [

@@ -81,10 +81,12 @@ The ``VorB`` argument selects metric data on an intrinsic stratum:
 ``BBBND``
    Only the stored zero-dimensional volume factor is exposed.
 
-Every public operation validates its supported ``VorB`` values before an
-identity, scalar, empty-slot, or structural-zero shortcut. ``GetVolumeForm``
-validates all four array indices explicitly. Do not index the internal volume
-array with an unchecked enum value.
+Native tensor trace and the Python form dispatch check their supported
+``VorB`` and dimensions before contracting. The Python scalar ``Trace`` and
+``TraceSigma`` shortcuts return before native validation, and generic tensor
+``Trace(..., l=0)`` is a wrapper-level identity. A successful shortcut
+therefore gives no evidence that the corresponding contraction supports the
+same arguments. ``GetVolumeForm`` checks all four array indices explicitly.
 
 
 Tensor and form contracts
@@ -146,13 +148,70 @@ component values and covariance metadata.
 contraction rule. With a real Riemannian metric the pairing is Hermitian,
 linear in ``A`` and conjugate-linear in ``B``. The ``forms=True``
 option divides by ``k!`` for k-forms or ``p! q!`` for double forms,
-with identical semantics for dense and compact inputs. In a complex weak
-form, pass the trial quantity first and the test quantity second.
+with identical semantics for dense and compact inputs. Pass the trial
+quantity first and the test quantity second in a complex weak form. See
+:doc:`../pairings_and_migration` for bilinear recipes, boundary contractions
+and real directional differentiation.
 
 The Hodge star is complex-linear. With the normalized ordinary form pairing,
 :math:`\alpha\wedge\star\overline{\beta}
 =\langle\alpha,\beta\rangle\,\omega_g`.
 The corresponding real formula omits the conjugation.
+
+
+Selected Python overloads
+-------------------------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 44 56
+
+   * - Signature
+     - Inputs and result
+   * - ``Trace(tf, vb=None, index1=0, index2=1, l=None)``
+     - Tensors of rank at least two contract two distinct, nonnegative
+       in-range axes. Double forms use the default axis arguments and
+       contract the first pair of block axes ``l`` times (default one).
+       A trace through an empty block yields a formal zero. The default
+       stratum is ``VOL``. Scalar and identity shortcuts are described above.
+   * - ``CovDiv(tf, slot="left", vb=None)``
+     - Double forms diverge in the left or right block. A generic tensor
+       diverges in its first axis and accepts the legacy
+       ``CovDiv(tf, vb_positional)``. The default stratum is ``VOL``.
+       The 3D edge tensor derivative requires a proxy-free tetrahedral
+       parent element. Concrete block derivatives on 3D edges are unsupported.
+   * - ``ProjectDoubleForm(tf, left="none", right="none", normal=None, conormal=None, project_remaining=True)``
+     - Double forms, typed scalars and formal double-form zeros. Each
+       block accepts ``none``, ``F`` (facet), ``n`` (normal insertion),
+       ``E`` (edge), or ``m`` (conormal insertion). Insertion removes one
+       axis. ``project_remaining`` controls projection of the surviving
+       axes of a conormal-inserted block. Optional normal and conormal
+       arguments supply vector fields.
+   * - ``star(a, vb=VOL, double=False, slot="both")`` and ``inv_star``
+     - The manifold methods take a k-form or double form. With
+       ``double=True`` a scalar can be promoted to grade ``(0,0)``.
+       The selected double-form blocks are ``left``, ``right`` or
+       ``both``. Each selected degree is complemented in the intrinsic
+       dimension. Uses the oriented volume, facet or tetrahedral edge
+       metric and the degree-zero convention on 2D vertices.
+   * - ``Cross(tf1, tf2)``
+     - In 3D only, two typed rank-one fields (vectors, one-forms or a
+       mixed pair) produce a vector field using the volume metric.
+   * - ``CovDef(tf)``
+     - Symmetric covariant derivative of a one-form, using the volume
+       metric in 2D or 3D. The result is a covariant rank-two tensor.
+   * - ``CovRot(tf)``
+     - Uses the 2D volume metric. A typed scalar gives a vector. A
+       vector or raised one-form gives a contravariant rank-two tensor.
+   * - ``LichnerowiczLaplacian(tf)``
+     - Uses the volume metric in 2D or 3D. The mathematical formula is
+       for symmetric covariant rank-two tensors. The binding checks rank
+       and variance. Symmetry is a precondition because the second
+       Ricci-slot term is formed by transposing the first.
+
+``LeviCivitaSymbol(covariant=False)`` returns the metric-scaled volume tensor
+with all indices raised by default and all indices lowered when
+``covariant=True``.
 
 
 Semantic expression graphs
@@ -359,8 +418,8 @@ Validation and maintenance
 --------------------------
 
 Validate pointers, manifold dimensions, indices, modes, slots, and ``VorB``
-values at public boundaries. Validation must precede shortcuts so invalid input
-does not accidentally become an identity or zero. New public tensor operations
+values in new public contracts before applying shortcuts. The Python
+trace shortcuts above describe existing compatibility behavior. New public tensor operations
 should have regression coverage for a zero-valued semantic wrapper under both
 directional ``Diff`` and ``Replace``.
 

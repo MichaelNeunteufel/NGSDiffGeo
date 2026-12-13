@@ -13,6 +13,17 @@ def _basis_tensor(rank, dim, entry, value=1):
     return ng.CF(tuple(components.flat), dims=components.shape)
 
 
+@pytest.mark.native_jit
+@pytest.mark.parametrize("mask, expected_factor", [("00", 0.5), ("11", -0.5 / 5.75)])
+def test_native_complex_trace(mask, expected_factor, make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    metric = ng.CF((2, 0.5, 0.5, 3), dims=(2, 2))
+    manifold = dg.RiemannianManifold(metric)
+    field = dg.TensorField(_basis_tensor(2, 2, (0, 1), 2 + 3j), mask)
+    trace = manifold.Trace(field).Compile(realcompile=True, wait=True, maxderiv=0)
+    assert trace(mesh(0.3, 0.4)) == pytest.approx(expected_factor * (2 + 3j))
+
+
 @pytest.mark.parametrize("mask", ["00", "11"])
 @pytest.mark.parametrize("phase", [1, 1j], ids=["real", "complex"])
 def test_trace_linearity_diff_and_replace(mask, phase, make_unit_square_mesh):
@@ -230,6 +241,35 @@ def test_intrinsic_mixed_contractions(vb, make_unit_cube_mesh):
         expected = 0.5**rank
         assert average(manifold.InnerProduct(left, right, vb=vb)) == pytest.approx(expected)
         assert average(manifold.InnerProduct(right, left, vb=vb)) == pytest.approx(expected)
+
+
+def test_complex_intrinsic_mixed_facet_pairing(make_unit_cube_mesh):
+    mesh = make_unit_cube_mesh(maxh=0.7)
+    metric = ng.CF((2, 0, 1, 0, 1, 0, 1, 0, 2), dims=(3, 3))
+    manifold = dg.RiemannianManifold(metric)
+    bottom = mesh.Boundaries("bottom")
+    area = ng.Integrate(ng.CF(1), mesh, definedon=bottom)
+    assert area > 0
+    # At z=0 the metric projection sends e_z to e_x / 2.
+    vector = (1 + 2j) * dg.VectorField(ng.CF((0, 0, 1)))
+    real_covector = dg.OneForm(ng.CF((1, 0, 0)))
+    covector = (3 + 4j) * real_covector
+
+    def average(coefficient):
+        return ng.Integrate(coefficient, mesh, definedon=bottom) / area
+
+    expected = (1 + 2j) * (3 - 4j) / 2
+    pairing = manifold.InnerProduct(vector, covector, vb=ng.BND)
+    assert average(pairing) == pytest.approx(expected)
+    assert average(manifold.InnerProduct(covector, vector, vb=ng.BND)) == pytest.approx(expected.conjugate())
+    assert average(manifold.InnerProduct(vector, covector, vb=ng.VOL)) == pytest.approx(0)
+
+    real_graph = manifold.InnerProduct(vector, real_covector, vb=ng.BND)
+    imaginary_direction = 1j * real_covector
+    assert average(real_graph.Diff(real_covector, real_covector)) == pytest.approx((1 + 2j) / 2)
+    assert average(real_graph.Diff(real_covector, imaginary_direction)) == pytest.approx((2 - 1j) / 2)
+    assert average(real_graph.Diff(vector, 1j * vector)) == pytest.approx((-2 + 1j) / 2)
+    assert average(real_graph.Replace({real_covector: covector}).Compile()) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("rank", [27, 52])

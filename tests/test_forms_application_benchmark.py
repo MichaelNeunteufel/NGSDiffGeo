@@ -8,6 +8,8 @@ import sys
 
 import pytest
 
+from tests._helpers import assert_benchmark_source_manifest
+
 
 pytestmark = pytest.mark.benchmark_smoke
 
@@ -65,8 +67,7 @@ def test_forms_application_benchmark(backend, retained_pipelines):
     assert len(report["ngsdiffgeo_extension"]["sha256"]) == 64
     assert len(report["ngsdiffgeo_wrapper"]["sha256"]) == 64
     assert len(report["benchmark_script"]["sha256"]) == 64
-    assert len(report["repository"]["revision"]) == 40
-    assert len(report["repository"]["tracked_diff_sha256"]) == 64
+    assert_benchmark_source_manifest(report["repository"])
 
     result = report["results"]["mixed_forms_energy_3d"]
     assert len(result["pipeline_execution_order"]) == 1

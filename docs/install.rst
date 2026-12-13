@@ -15,6 +15,33 @@ NGSolve installation options and supported platforms, see
 `the official NGSolve installation guide <https://ngsolve.org/installation.html>`_.
 
 
+Release wheel targets
+~~~~~~~~~~~~~~~~~~~~~
+
+Package metadata requires Python 3.10 or later. This release's configured
+binary targets are listed below. Native qualification runs on each listed
+architecture in CI before release.
+
+.. list-table::
+   :header-rows: 1
+
+   * - CPython
+     - Platform
+     - Wheel target
+   * - 3.11, 3.12, 3.13
+     - Linux x86-64
+     - ``manylinux_2_28_x86_64``, with separately installed NGSolve and Netgen
+   * - 3.11, 3.12, 3.13
+     - macOS Intel and Apple silicon
+     - Universal2, with each slice exercised separately
+
+Release CI audits the Linux wheels and executes them in a glibc 2.28
+build image. A compatible upstream NGSolve/Netgen installation is required on both
+platforms. Python versions and platforms outside the table require a source
+build and a compatible upstream installation. The Windows commands below
+are source-build examples.
+
+
 Install from PyPI (recommended)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

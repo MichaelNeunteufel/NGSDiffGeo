@@ -166,6 +166,15 @@ def _repository_identity():
     root = Path(__file__).resolve().parents[1]
     source_manifest = _source_manifest(root)
     try:
+        git_root = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        if Path(git_root).resolve() != root:
+            raise ValueError("the benchmark source is outside the discovered checkout")
         revision = subprocess.run(
             ["git", "rev-parse", "HEAD"],
             cwd=root,
@@ -200,7 +209,7 @@ def _repository_identity():
             capture_output=True,
             text=True,
         ).stdout
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, subprocess.CalledProcessError, ValueError):
         source_manifest["has_changes"] = None
         return {
             "revision": None,

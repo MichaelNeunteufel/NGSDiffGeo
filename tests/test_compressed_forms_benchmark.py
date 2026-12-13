@@ -8,6 +8,8 @@ import sys
 
 import pytest
 
+from tests._helpers import assert_benchmark_source_manifest
+
 
 pytestmark = pytest.mark.benchmark_smoke
 
@@ -114,15 +116,9 @@ def test_compressed_forms_benchmark_modes(mode, expected_backends):
     assert len(report["ngsdiffgeo_extension"]["sha256"]) == 64
     assert len(report["ngsdiffgeo_wrapper"]["sha256"]) == 64
     assert len(report["benchmark_script"]["sha256"]) == 64
-    assert len(report["repository"]["revision"]) == 40
-    assert len(report["repository"]["tracked_diff_sha256"]) == 64
+    assert_benchmark_source_manifest(report["repository"])
     source_manifest = report["repository"]["source_manifest"]
-    assert len(source_manifest["sha256"]) == 64
-    assert source_manifest["file_count"] == len(source_manifest["files"])
-    assert "src/kforms_internal.hpp" in source_manifest["files"]
     assert "src/kforms/kforms_compact_algebra.inc" in source_manifest["files"]
-    assert "benchmarks/benchmark_common.py" in source_manifest["files"]
-    assert isinstance(source_manifest["has_changes"], bool)
     assert set(report["results"]) == {
         "kform_wedge_d_3d",
         "double_form_wedge_22_3d",

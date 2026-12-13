@@ -8,6 +8,8 @@ import sys
 
 import pytest
 
+from tests._helpers import assert_benchmark_source_manifest
+
 
 pytestmark = pytest.mark.benchmark_smoke
 
@@ -55,8 +57,7 @@ def test_form_dispatch_benchmark_all_operations():
     assert len(report["ngsdiffgeo_extension"]["sha256"]) == 64
     assert len(report["ngsdiffgeo_wrapper"]["sha256"]) == 64
     assert len(report["benchmark_script"]["sha256"]) == 64
-    assert len(report["repository"]["revision"]) == 40
-    assert len(report["repository"]["tracked_diff_sha256"]) == 64
+    assert_benchmark_source_manifest(report["repository"])
     assert set(report["results"]) == {
         "kform_wedge_1_1",
         "kform_wedge_2_1",
