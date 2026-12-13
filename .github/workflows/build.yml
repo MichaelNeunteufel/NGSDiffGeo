@@ -168,11 +168,16 @@ jobs:
         uses: pypa/cibuildwheel@v3.4.1
         env:
           CIBW_BUILD_VERBOSITY: 1
-          # Refuse a different patch if a runner reuses an existing CPython.
-          CIBW_BEFORE_BUILD: >-
+          CIBW_BEFORE_BUILD_LINUX: >-
             python -c 'import platform; actual = platform.python_version();
-            expected = ${{ matrix.target == 'linux' && needs.upstream_wheels.outputs.linux_python || needs.upstream_wheels.outputs.mac_python }};
+            expected = ${{ needs.upstream_wheels.outputs.linux_python }};
             assert actual in expected, (actual, expected)'
+          # cibuildwheel can reuse a python.org framework at a newer patch level.
+          # Recheck the selected upstream wheels on the actual interpreter.
+          CIBW_BEFORE_BUILD_MACOS: >-
+            python -m pip install --dry-run --ignore-installed --no-deps --only-binary=:all:
+            "${{ needs.upstream_wheels.outputs.requirement }}"
+            "${{ needs.upstream_wheels.outputs.netgen_requirement }}"
 
       - uses: actions/setup-python@v6
         with:
