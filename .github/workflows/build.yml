@@ -9,7 +9,7 @@ on:
         options:
           - release-candidate
           - pinned-linux
-        default: release-candidate
+        default: pinned-linux
   push:
     branches:
       - main
@@ -21,38 +21,58 @@ on:
 
 env:
   CIBW_BUILD: cp311-* cp312-* cp313-*
+  # Enable binary publication only after qualifying corrected official wheels.
+  RELEASE_MODE: source-only
 
 jobs:
   upstream_wheels:
-    name: Check public NGSolve wheels
-    if: inputs.qualification != 'pinned-linux'
+    name: Select qualification path and check public wheels
     runs-on: ubuntu-latest
     outputs:
+      release_mode: ${{ steps.policy.outputs.release_mode }}
+      check_wheels: ${{ steps.policy.outputs.check_wheels }}
       available: ${{ steps.wheels.outputs.available }}
       requirement: ${{ steps.wheels.outputs.requirement }}
       netgen_requirement: ${{ steps.wheels.outputs.netgen_requirement }}
       mac_python: ${{ steps.wheels.outputs.mac_python }}
       linux_python: ${{ steps.wheels.outputs.linux_python }}
     steps:
+      - id: policy
+        env:
+          QUALIFICATION: ${{ inputs.qualification }}
+        run: |
+          check_wheels=false
+          if [[ "$QUALIFICATION" == release-candidate || ( "$RELEASE_MODE" == binary && "$QUALIFICATION" != pinned-linux ) ]]; then
+            check_wheels=true
+          fi
+          echo "release_mode=$RELEASE_MODE" >> "$GITHUB_OUTPUT"
+          echo "check_wheels=$check_wheels" >> "$GITHUB_OUTPUT"
+          echo "Release mode $RELEASE_MODE, check public wheels $check_wheels"
       - uses: actions/checkout@v6
+        if: steps.policy.outputs.check_wheels == 'true'
       - uses: actions/setup-python@v6
+        if: steps.policy.outputs.check_wheels == 'true'
         with:
           python-version: "3.12"
-      - run: python -m pip install cibuildwheel==3.4.1 packaging pytest
-      - run: python -m pytest -q scripts/test_check_ngsolve_wheels.py
+      - if: steps.policy.outputs.check_wheels == 'true'
+        run: |
+          python -m pip install cibuildwheel==3.4.1 packaging pytest
+          python -m pytest -q scripts/test_check_ngsolve_wheels.py
       - id: wheels
+        if: steps.policy.outputs.check_wheels == 'true'
         run: python scripts/check_ngsolve_wheels.py
 
   source_tests:
     name: Test against the pinned NGSolve source and build docs
     needs: upstream_wheels
     if: >-
-      !cancelled() && (inputs.qualification == 'pinned-linux' ||
+      !cancelled() && (needs.upstream_wheels.outputs.check_wheels == 'false' ||
       needs.upstream_wheels.outputs.available == 'false')
     runs-on: ubuntu-24.04
     env:
-      NGSOLVE_REVISION: 94201db545c9d7c4740bd54044c84df2dc3d8992
-      NETGEN_REVISION: 7420b2f995f7b4a584c16022b576b9074b274b03
+      NGSOLVE_REVISION: 16f8670dcb8d939f86f58c1a4916d8e5248c2abc
+      NETGEN_REVISION: 2f90bfc917815100eb8974a57cabe2a904a7582e
+      BLOCKED_GRADIENT_FIX: f04f3fda2cde2f69e631103a4fdd742b86ce07e2
       CMAKE_BUILD_PARALLEL_LEVEL: 2
     steps:
       - uses: actions/checkout@v6
@@ -65,7 +85,8 @@ jobs:
       - name: Install source build and test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build liblapacke-dev libocct-data-exchange-dev libocct-draw-dev occt-misc libtbb-dev pandoc
+          sudo apt-get install -y ninja-build liblapacke-dev libocct-data-exchange-dev libocct-draw-dev occt-misc libtbb-dev catch2 pandoc
+          dpkg-query -W catch2 liblapacke-dev libocct-data-exchange-dev libtbb-dev pandoc
           python -m pip install numpy packaging pytest pybind11-stubgen -r docs/requirements.txt
       - name: Set paths for the NGSolve source installation
         run: |
@@ -94,7 +115,10 @@ jobs:
         if: steps.upstream.outputs.cache-hit != 'true'
         run: |
           test "$(git -C upstream-ngsolve rev-parse HEAD)" = "$NGSOLVE_REVISION"
+          test "$(git -C upstream-ngsolve/external_dependencies/netgen rev-parse HEAD)" = "$NETGEN_REVISION"
+          git -C upstream-ngsolve merge-base --is-ancestor "$BLOCKED_GRADIENT_FIX" HEAD
           git -C upstream-ngsolve submodule status --recursive
+          git -C upstream-ngsolve log -1 --format='%H %s' "$BLOCKED_GRADIENT_FIX"
           cmake -S upstream-ngsolve -B "$RUNNER_TEMP/upstream-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$NGSOLVE_PREFIX" \
             -DPython3_EXECUTABLE="$(command -v python)" -DUSE_GUI=OFF -DUSE_OCC=ON \
@@ -129,7 +153,16 @@ jobs:
           echo "PYTHONPATH=$RUNNER_TEMP/addon-site:$PYTHONPATH" >> "$GITHUB_ENV"
           export PYTHONPATH="$RUNNER_TEMP/addon-site:$PYTHONPATH"
           python scripts/qualify_wheel.py runtime --arch x86_64 --source --upstream-prefix "$NGSOLVE_PREFIX"
-          python -m pytest -ra --tb=short tests/ scripts/test_check_ngsolve_wheels.py
+      - name: Verify the deterministic blocked gradient regression
+        run: |
+          regression="$RUNNER_TEMP/blocked-gradient"
+          cmake -S tests/blocked_gradient -B "$regression" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$(command -v python)"
+          cmake --build "$regression"
+          (cd "$regression" && ./blocked_gradient)
+          PYTHONPATH="$PWD/scripts:$regression:$PYTHONPATH" python tests/blocked_gradient/mixed_gradient.py
+      - name: Run the complete Python suite
+        run: python -m pytest -ra --tb=short tests/ scripts/test_check_ngsolve_wheels.py
       - name: Build documentation with the tested source installation
         run: |
           make -C docs html SPHINXOPTS="-W --keep-going"
@@ -138,10 +171,12 @@ jobs:
         with:
           name: sphinx-html
           path: docs/_build/html
-      - name: Require public NGSolve wheels for a release tag
-        if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+      - name: Require binary qualification for a release
+        if: >-
+          !cancelled() && (inputs.qualification == 'release-candidate' ||
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))
         run: |
-          echo "::error::Public NGSolve wheels are missing for the release matrix. Re-run this tag's workflow after the wheels are published."
+          echo "::error::Release qualification requires the full public wheel matrix and binary release mode for tags."
           exit 1
 
   build_wheels:
@@ -413,12 +448,11 @@ jobs:
 
   publish_testpypi:
     name: Publish to TestPyPI
-    needs: [build_wheels, intel_wheels, build_sdist, tests]
+    needs: [upstream_wheels, build_wheels, intel_wheels, build_sdist, tests]
     runs-on: ubuntu-latest
-
-    # Publish every commit to main to TestPyPI
-    # setuptools_scm will generate a new .devN version per commit.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      needs.upstream_wheels.outputs.release_mode == 'binary' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     environment:
       name: publish-testpypi
@@ -442,12 +476,16 @@ jobs:
 
   publish_pypi:
     name: Publish to PyPI
-    needs: [build_wheels, intel_wheels, build_sdist, tests, docs]
+    needs: [upstream_wheels, build_wheels, intel_wheels, build_sdist, tests, docs]
     runs-on: ubuntu-latest
 
     # Publish only version tags to PyPI.
     # Avoid pre-release tags like .devN, rcN, aN, bN.
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '.dev') && !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'a') && !contains(github.ref_name, 'b')
+    if: >-
+      needs.upstream_wheels.outputs.release_mode == 'binary' &&
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      !contains(github.ref_name, '.dev') && !contains(github.ref_name, 'rc') &&
+      !contains(github.ref_name, 'a') && !contains(github.ref_name, 'b')
 
     environment:
       name: publish_pypi
@@ -547,9 +585,10 @@ jobs:
   publish_docs:
     name: Publish Documentation Site
     runs-on: ubuntu-latest
-    needs: [docs, source_tests]
+    needs: [upstream_wheels, docs, source_tests]
     if: >-
-      !cancelled() && (needs.docs.result == 'success' || needs.source_tests.result == 'success') &&
+      !cancelled() && needs.upstream_wheels.outputs.release_mode == 'binary' &&
+      (needs.docs.result == 'success' || needs.source_tests.result == 'success') &&
       github.event_name == 'push' && (github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') &&
       !contains(github.ref_name, '.dev') && !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'a') && !contains(github.ref_name, 'b')))
     concurrency:

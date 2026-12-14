@@ -1,14 +1,14 @@
 Installation
 ------------
 
-NGSDiffGeo is distributed as a standard Python package and can be installed either
+Published releases are available on `PyPI <https://pypi.org/project/ngsdiffgeo/>`_.
+Build this development checkout from source with CMake. Package publication
+is paused pending qualification with corrected official upstream wheels.
 
-* from `PyPI <https://pypi.org/project/ngsdiffgeo/>`_ (recommended), or
-* from source (advanced / developer setup).
-
-The Python package builds and runs with `NGSolve <https://ngsolve.org/>`_
-6.2.2608.post471.dev0 and Netgen 6.2.2608.post129.dev0. The compiled extension
-shares their C++ and pybind11 ABI, so pip installs those exact versions.
+The binary build and runtime requirements in ``pyproject.toml`` still declare
+NGSolve 6.2.2608.post471.dev0 and Netgen 6.2.2608.post129.dev0. That pair has a
+known blocked-gradient initialization defect. The CMake source build uses the
+merged fix and its matching pybind11-based Netgen revision listed below.
 For NGSolve 6.2.2607 or the stable 6.2.2608 release, use NGSDiffGeo v0.3.1.
 
 For NGSolve installation options and supported platforms, see
@@ -43,10 +43,10 @@ source build and a compatible upstream installation. The Windows commands
 below are source-build examples.
 
 
-Install from PyPI (recommended)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Install a published release from PyPI
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-We recommend installing NGSDiffGeo into a dedicated virtual environment:
+Install NGSDiffGeo into a dedicated virtual environment:
 
 .. code-block:: bash
 
@@ -57,21 +57,16 @@ We recommend installing NGSDiffGeo into a dedicated virtual environment:
    python -m pip install --upgrade pip
    python -m pip install ngsdiffgeo
 
-If your platform has no compatible NGSolve wheel, build NGSolve first.
-The source CI uses `NGSolve commit 94201db54
-<https://github.com/NGSolve/ngsolve/commit/94201db545c9d7c4740bd54044c84df2dc3d8992>`_
-(6.2.2608.post412.dev0) with its pinned Netgen submodule. This is the
-oldest verified source build. The verified source configurations use pybind11
-and extend through NGSolve 6.2.2608.post471.dev0. Follow the NGSolve
-installation guide for the pinned checkout, then build NGSDiffGeo with CMake
-in the same environment.
+Build the development checkout from source
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-
-Build from source (advanced)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Build from source to develop NGSDiffGeo or compile it against an existing
-NGSolve installation.
+Source CI uses `NGSolve commit 16f8670dc
+<https://github.com/NGSolve/ngsolve/commit/16f8670dcb8d939f86f58c1a4916d8e5248c2abc>`_
+with its `Netgen submodule at 2f90bfc9
+<https://github.com/NGSolve/netgen/commit/2f90bfc917815100eb8974a57cabe2a904a7582e>`_.
+Check out that NGSolve revision, initialize its submodules recursively and
+follow the NGSolve installation guide to build it with Python enabled.
+Then build NGSDiffGeo with CMake in the same environment.
 
 The build uses the NGSolve installation visible to its Python interpreter.
 Build and run NGSDiffGeo in the same environment. Reconfigure and rebuild
@@ -95,8 +90,8 @@ Clone the repository:
    cd NGSDiffGeo
 
 
-Option A: Build with CMake
-^^^^^^^^^^^^^^^^^^^^^^^^^^
+Build with CMake
+^^^^^^^^^^^^^^^^
 
 .. code-block:: bash
 
@@ -111,10 +106,12 @@ To select a specific Python installation, configure CMake with
 able to import NGSolve.
 
 
-Option B: Build and install with pip
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Binary packaging with pip
+^^^^^^^^^^^^^^^^^^^^^^^^^
 
-A regular pip build uses the pinned SDK from ``pyproject.toml``.
+Use CMake for the current development checkout. The pip commands below
+document the binary packaging path for use after corrected official wheels
+have been qualified and the pins in ``pyproject.toml`` have been updated.
 
 .. code-block:: bash
 
@@ -129,15 +126,11 @@ active environment.
 
    python -m pip install --no-build-isolation -e .
 
-Use the standalone CMake instructions for a source-built NGSolve at the
-post412 baseline. Rebuild NGSDiffGeo whenever the upstream installation changes.
-
-
 Development snapshots (TestPyPI)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-For testers and early adopters, development snapshots are published to TestPyPI. These builds can change
-frequently and may be unstable.
+Automatic TestPyPI publication is paused during source-only development.
+Previously published snapshots remain available.
 
 To install from TestPyPI (while still resolving dependencies from PyPI):
 
