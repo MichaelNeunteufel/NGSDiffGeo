@@ -6,10 +6,12 @@ they document cases where the implicit/coerced path is currently numerically
 equivalent to the explicit path.
 """
 
+import pickle
+
 import pytest
 
 import ngsdiffgeo as dg
-from ngsolve import CF, x, y, z
+from ngsolve import CF, Id, x, y, z
 
 from tests._helpers import l2_error
 
@@ -144,3 +146,55 @@ def test_equivalent_coercion_trace_sigma_tensor11_autopromotion(
     explicit = rm.TraceSigma(phi, dg.DoubleForm(sigma_tensor, p=1, q=1, dim=2))
 
     assert l2_error(mixed, explicit, mesh) == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize(
+    "build, component, base_value, degree",
+    [
+        pytest.param(lambda a, i, rm: dg.Wedge(a, i), (0, 1, 0, 1), 2.25, 1, id="wedge-left"),
+        pytest.param(lambda a, i, rm: dg.Wedge(i, a), (0, 1, 0, 1), 2.25, 1, id="wedge-right"),
+        pytest.param(lambda a, i, rm: a**2, (0, 1, 0, 1), 2.5, 2, id="power"),
+        pytest.param(lambda a, i, rm: dg.Sym(a), (0, 0), 1.25, 1, id="sym"),
+        pytest.param(lambda a, i, rm: rm.TraceSigma(i, a), (), 2.25, 1, id="trace-sigma"),
+    ],
+)
+@pytest.mark.parametrize("scale", [0, 1], ids=["zero-tensor", "nonzero-tensor"])
+def test_implicit_doubleform_operations_retain_tensor_operand(
+    build, component, base_value, degree, scale, make_unit_square_mesh, rm_euclidean_2d
+):
+    mesh = make_unit_square_mesh()
+    point = mesh(0.25, 0.4)
+    direction = CF((1 + x, 0, 0, 1), dims=(2, 2))
+    tensor = dg.TensorField(scale * direction, "11")
+    identity = dg.DoubleForm(Id(2), p=1, q=1, dim=2)
+    result = build(tensor, identity, rm_euclidean_2d)
+
+    def value(coefficient):
+        return coefficient[component](point) if component else coefficient(point)
+
+    # At x=0.25 the wedge component is tr(A) or 2 det(A) for A wedge A.
+    # The other selected entries are homogeneous of degree one in A.
+    assert value(result) == pytest.approx(scale**degree * base_value)
+    derivative = degree * scale ** (degree - 1) * base_value
+    restored_pair = pickle.loads(pickle.dumps((tensor, result)))
+    for operand, expression in ((tensor, result), restored_pair):
+        assert value(expression.Diff(operand, direction)) == pytest.approx(derivative)
+        assert value(expression.Replace({operand: 2 * direction})) == pytest.approx(
+            2**degree * base_value
+        )
+
+
+def test_implicit_doubleform_wedge_jacobian_contracts_tensor_axes(make_unit_square_mesh):
+    mesh = make_unit_square_mesh()
+    point = mesh(0.25, 0.4)
+    direction = CF((1 + x, 0, 0, 1), dims=(2, 2))
+    tensor = dg.TensorField(direction, "11")
+    identity = dg.DoubleForm(Id(2), p=1, q=1, dim=2)
+    result = dg.Wedge(tensor, identity)
+
+    jacobian = result.Diff(tensor)
+    contracted = dg.Einsum("ijklab,ab->ijkl", jacobian, direction)
+
+    assert tuple(jacobian.dims) == (2,) * 6
+    assert contracted[0, 1, 0, 1](point) == pytest.approx(2.25)
+    assert result.Diff(tensor.coef, direction)[0, 1, 0, 1](point) == pytest.approx(2.25)

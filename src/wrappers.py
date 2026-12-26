@@ -198,7 +198,9 @@ def _as_doubleform_like(obj, *, dim=None):
             raise TypeError(
                 "Wedge: dim must be provided or inferable for covariant (2,0) tensor"
             )
-        return DoubleForm(obj, p=1, q=1, dim=dim)
+        # Preserve the original tensor in the operation graph for Diff and Replace.
+        value = _cpp._ScaleCoefficient(obj, ngsolve.CF(1))
+        return DoubleForm(value, p=1, q=1, dim=dim)
     raise TypeError(
         "Wedge: expected DoubleForm or covariant (2,0) TensorField, but received type {}".format(
             type(obj)
