@@ -1,6 +1,7 @@
 """The geometric curvature operator is independent of metric representation."""
 import ngsolve as ng
 import ngsdiffgeo as dg
+import numpy as np
 import pytest
 from ngsolve.meshes import MakeStructured2DMesh, MakeStructured3DMesh
 
@@ -126,3 +127,112 @@ def test_curved_sff_on_quadratic_paraboloid(normal_sign):
     assert ng.Integrate(on_top * element_facets, mesh) == pytest.approx(area, abs=1e-11)
     assert ng.Integrate(error * top, mesh) < 1e-18
     assert ng.Integrate(on_top * error * element_facets, mesh) < 1e-18
+
+
+@pytest.fixture(params=[2, 3], ids=["2d", "3d"])
+def warped_metric_case(request, make_unit_square_mesh, make_unit_cube_mesh):
+    dim = request.param
+    if dim == 2:
+        mesh = make_unit_square_mesh(maxh=0.6)
+        point = mesh(0.31, 0.39)
+    else:
+        mesh = make_unit_cube_mesh(maxh=0.7)
+        point = mesh(0.31, 0.39, 0.27)
+    metric = ng.CF(
+        tuple(
+            1 + (ng.x - 0.31)**2 if i == j == 1 else int(i == j)
+            for i in range(dim) for j in range(dim)
+        ),
+        dims=(dim, dim),
+    )
+    mixed = np.array(((2, 1, 3), (1, -1, 4), (3, 4, 5)))[:dim, :dim]
+    return metric, mixed, point
+
+
+@pytest.mark.parametrize("change_sign", [False, True])
+def test_lichnerowicz_annihilates_parallel_metric(warped_metric_case, change_sign):
+    metric, _, point = warped_metric_case
+    manifold = dg.RiemannianManifold(metric, change_riemann_sign=change_sign)
+    result = manifold.LichnerowiczLaplacian(dg.TensorField(metric, "11"))
+
+    assert result.covariant_indices == "11"
+    np.testing.assert_allclose(result(point), 0, rtol=0, atol=1e-8)
+
+
+@pytest.mark.parametrize("change_sign", [False, True])
+def test_lichnerowicz_on_nondiagonal_curvature_direction(warped_metric_case, change_sign):
+    metric, direction, point = warped_metric_case
+    dim = len(direction)
+    form = dg.TensorField(ng.CF(tuple(direction.ravel().tolist()), dims=(dim, dim)), "11")
+    manifold = dg.RiemannianManifold(metric, change_riemann_sign=change_sign)
+
+    # At x=0.31 the Christoffel symbols vanish, but their derivatives do not.
+    # The rough Laplacian is -YH-HY, and the warped two-plane has curvature -1.
+    plane = np.diag([1, 1] + [0] * (dim - 2))
+    y_slot = np.diag([0, 1] + [0] * (dim - 2))
+    rough = -y_slot @ direction - direction @ y_slot
+    curvature = np.trace(plane @ direction) * plane - plane @ direction @ plane
+    expected = rough - 2 * curvature + plane @ direction + direction @ plane
+
+    result = manifold.LichnerowiczLaplacian(form)
+    np.testing.assert_allclose(result(point), expected.ravel(), rtol=0, atol=1e-6)
+
+
+@pytest.mark.parametrize("change_sign", [False, True])
+@pytest.mark.parametrize("metric_variation", [False, True], ids=["mixed", "metric"])
+def test_curvature_linearizations_match_centered_difference(
+    warped_metric_case, change_sign, metric_variation
+):
+    metric, mixed, point = warped_metric_case
+    dim = len(mixed)
+    coefficient = (
+        metric if metric_variation else ng.CF(tuple(mixed.ravel().tolist()), dims=(dim, dim))
+    )
+    variation = dg.TensorField(coefficient, "11")
+    manifold = dg.RiemannianManifold(metric, change_riemann_sign=change_sign)
+    trace = manifold.Trace(variation)
+    ricci_derivative = -0.5 * (
+        manifold.LichnerowiczLaplacian(variation)
+        + manifold.CovHessian(trace)
+        - 2 * manifold.CovDef(manifold.CovDiv(variation))
+    )
+    scalar_derivative = (
+        manifold.CovDiv(manifold.CovDiv(manifold.S(variation)))
+        - manifold.InnerProduct(manifold.Ricci, variation)
+    )
+    einstein_derivative = ricci_derivative - 0.5 * (
+        scalar_derivative * metric + manifold.Scalar * variation
+    )
+    volume = manifold.VolumeForm(ng.VOL)
+    density_derivative = (einstein_derivative + 0.5 * trace * manifold.Einstein) * volume
+
+    step = 5e-5
+    plus = dg.RiemannianManifold(metric + step * coefficient, change_riemann_sign=change_sign)
+    minus = dg.RiemannianManifold(metric - step * coefficient, change_riemann_sign=change_sign)
+    plus_density = plus.Einstein * plus.VolumeForm(ng.VOL)
+    minus_density = minus.Einstein * minus.VolumeForm(ng.VOL)
+    for derivative, upper, lower in (
+        (ricci_derivative, plus.Ricci, minus.Ricci),
+        (einstein_derivative, plus.Einstein, minus.Einstein),
+        (density_derivative, plus_density, minus_density),
+    ):
+        expected = (np.array(upper(point)) - np.array(lower(point))) / (2 * step)
+        np.testing.assert_allclose(derivative(point), expected, rtol=0, atol=1e-6)
+
+    # Tutorial 12 also expresses the density variation using CovEin.
+    sigma_form = dg.DoubleForm(coefficient, p=1, q=1, dim=dim)
+    curvature_term = manifold.TraceSigma(manifold.Riemann, sigma_form)
+    if change_sign:
+        curvature_term = -curvature_term
+    ricci_action = ng.Sym(manifold.Ricci.coef * manifold.Raise(variation, 0).coef)
+    reduced_density_derivative = (
+        manifold.CovEin(variation)
+        + curvature_term
+        + 0.5 * manifold.InnerProduct(manifold.Ricci, variation) * metric
+        + 0.5 * trace * manifold.Ricci
+        + ricci_action
+        - 0.5 * manifold.Scalar * variation
+        - 0.25 * trace * manifold.Scalar * metric
+    ) * volume
+    expected_density = (np.array(plus_density(point)) - np.array(minus_density(point))) / (2 * step)
+    np.testing.assert_allclose(reduced_density_derivative(point), expected_density, rtol=0, atol=1e-6)

@@ -1520,9 +1520,11 @@ namespace ngfem
 
         auto laplace = CovLaplace(c1);
         auto raised = Raise(c1, std::vector<size_t>{0, 1});
+        // Normalize the stored Riemann tensor to the default sign for this contraction.
+        const double curvature_factor = change_riemann_sign ? 2.0 : -2.0;
         auto curvature = ScaleCoefficientCF(
             SymbolicEinsumCF("ikjl,kl->ij", {GetRiemannCurvatureTensor(), raised}),
-            make_shared<ConstantCoefficientFunction>(2.0));
+            make_shared<ConstantCoefficientFunction>(curvature_factor));
         auto ricci_action_cf = SymbolicEinsumCF(
             "ik,kl,lj->ij", {GetRicciTensor(), g_inv, c1});
         auto ricci_action = TensorFieldCF(ricci_action_cf, "11");
