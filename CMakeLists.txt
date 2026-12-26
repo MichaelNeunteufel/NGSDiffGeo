@@ -47,6 +47,10 @@ if(BUILD_TESTING)
         $<TARGET_PROPERTY:ngsolve,INTERFACE_INCLUDE_DIRECTORIES>
     )
     target_link_libraries(${target} PRIVATE ${ARGN})
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+      # Keep libpython even when only the transitive SDK libraries use it.
+      target_link_options(${target} PRIVATE "LINKER:--no-as-needed")
+    endif()
     set_target_properties(${target} PROPERTIES CXX_STANDARD 17)
   endfunction()
 
