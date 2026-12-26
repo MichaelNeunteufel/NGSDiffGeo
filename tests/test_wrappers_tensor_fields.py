@@ -16,6 +16,7 @@ from ngsolve import (
     Parameter,
     cos,
     sin,
+    specialcf,
     sqrt,
     x,
     y,
@@ -237,6 +238,25 @@ def test_pickling_reconstructs_internal_tensorfield_expression_nodes(
     assert restored_alternation.rank == alternation.rank
     assert restored_alternation.dim == alternation.dim
     assert l2_inner(restored_alternation, alternation, mesh) < 1e-12
+
+
+def test_one_form_surface_gradient_pickle_and_replace(make_unit_square_mesh):
+    mesh = make_unit_square_mesh()
+    amplitude = Parameter(2)
+    form = dg.OneForm(dg.GradCF(amplitude * (x + y), dim=2, surface=True))
+    restored = pickle.loads(pickle.dumps(form))
+    replaced = form.Replace({amplitude: CF(3)})
+
+    assert type(restored) is type(form)
+    assert isinstance(replaced, _cpp.OneForm)
+    ambient_gradient = CF((1, 1))
+    normal = specialcf.normal(2)
+    tangential_gradient = ambient_gradient - InnerProduct(ambient_gradient, normal) * normal
+
+    for candidate, scale in ((restored, 2), (replaced, 3)):
+        assert tuple(candidate.dims) == (2,)
+        error = candidate.coef - scale * tangential_gradient
+        assert sqrt(Integrate(InnerProduct(error, error), mesh, BND)) < 1e-10
 
 
 def test_tensorfield_retyping_flattens_metadata_wrappers():
