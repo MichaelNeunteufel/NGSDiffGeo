@@ -573,11 +573,7 @@ def _multiply_scalar_field(self, other):
         return _scale_form(other, self)
     if isinstance(other, _CPP_TensorField):
         _common_form_dimension(self, other)
-        result = ngsolve.CoefficientFunction.__mul__(self, other)
-        return as_tensorfield(
-            result.Reshape(tuple(other.dims)),
-            covariant_indices=other.covariant_indices,
-        )
+        return other._scale(self)
     if isinstance(other, ngsolve.CoefficientFunction) and not _is_scalarfield_like(
         other
     ):
