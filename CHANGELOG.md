@@ -22,6 +22,10 @@
 - Typed scalar multiplication and implicit conversion to double forms preserve
   symbolic operands for differentiation and replacement, including zero-valued
   operands.
+- `TraceSigma` rejects typed sigma operands with covariance other than `"11"`.
+  Lower contravariant axes explicitly with `M.Lower` before calling it.
+  Tensor scaling rejects conflicting ambient dimensions in both multiplication
+  orders and in tensor division by a scalar.
 - `InnerProduct` is linear in the first argument and conjugates the second
   for dense and compact fields. In a complex weak form use
   `M.InnerProduct(trial, test)`. To keep a bilinear one-form contraction,

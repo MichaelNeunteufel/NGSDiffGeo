@@ -1,7 +1,8 @@
 // Implementation fragment included only by ../kforms.cpp.
 // Public operation dispatch between compact and dense implementations.
 
-shared_ptr<KFormCoefficientFunction> ZeroKForm(int k, int dim)
+static shared_ptr<KFormCoefficientFunction> ZeroKFormWithScalarType(
+    int k, int dim, bool is_complex)
 {
     CheckedKFormDegree(k, "ZeroKForm");
     ValidateFormSpaceDimension(dim, k == 0, "ZeroKForm");
@@ -10,13 +11,18 @@ shared_ptr<KFormCoefficientFunction> ZeroKForm(int k, int dim)
     {
         auto basis = kforms_internal::GetFormBasis(dim, k);
         return kforms_internal::KFormFromIndependentCF(
-            ZeroCF(Array<int>{int(basis->IndependentSize())}), k, dim);
+            ZeroWithScalarType(Array<int>{int(basis->IndependentSize())}, is_complex), k, dim);
     }
     Array<int> dims;
     for (int i = 0; i < k; ++i)
         dims.Append(dim);
-    auto zero_cf = ZeroCF(dims);
+    auto zero_cf = ZeroWithScalarType(dims, is_complex);
     return KFormCF(zero_cf, k, dim);
+}
+
+shared_ptr<KFormCoefficientFunction> ZeroKForm(int k, int dim)
+{
+    return ZeroKFormWithScalarType(k, dim, false);
 }
 
 shared_ptr<DoubleFormCoefficientFunction> kforms_internal::ZeroDoubleFormWithScalarType(
@@ -56,7 +62,7 @@ shared_ptr<KFormCoefficientFunction> Wedge(shared_ptr<KFormCoefficientFunction> 
     int k = a->Degree();
     int l = b->Degree();
     if (k + l > dim)
-        return ZeroKForm(k + l, dim);
+        return ZeroKFormWithScalarType(k + l, dim, a->IsComplex() || b->IsComplex());
     auto compact_a = kforms_internal::TryGetProvenCompactInput(a);
     auto compact_b = kforms_internal::TryGetProvenCompactInput(b);
     if (compact_a && compact_b)
@@ -93,7 +99,7 @@ shared_ptr<KFormCoefficientFunction> ExteriorDerivative(shared_ptr<KFormCoeffici
     int dim = a->DimensionOfSpace();
     int k = a->Degree();
     if (k + 1 > dim)
-        return ZeroKForm(k + 1, dim);
+        return ZeroKFormWithScalarType(k + 1, dim, a->IsComplex());
     auto compact = kforms_internal::TryGetProvenCompactInput(a);
     if (compact)
         return kforms_internal::ExteriorDerivativeCompactKFormWithView(

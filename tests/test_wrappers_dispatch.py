@@ -1,10 +1,13 @@
+import pickle
+
+import numpy as np
 import pytest
 
 import ngsdiffgeo as dg
 import ngsdiffgeo.wrappers as dg_wrappers
 from ngsdiffgeo import ngsdiffgeo as cpp
 from netgen.occ import unit_cube, unit_square
-from ngsolve import BBND, BND, CF, Id, Mesh, dx, x, y, z
+from ngsolve import BBND, BND, CF, Id, Mesh, Parameter, dx, x, y, z
 from ngsolve.fem import Einsum
 
 from tests._helpers import l2_error, l2_norm
@@ -86,8 +89,70 @@ def test_native_form_operation_surfaces_match_their_python_sources():
         )
     for name in dg_wrappers._DOUBLE_FORM_OPERATION_SURFACE:
         assert getattr(cpp.DoubleForm, name) is getattr(
-            dg_wrappers.DoubleForm, name
+            dg_wrappers._DoubleFormOperations, name
         )
+
+
+def test_native_doubleform_wedge_keeps_orientation(make_unit_square_mesh):
+    dx_form = dg.DoubleForm(CF((1, 0)), p=1, q=0, dim=2)
+    dy_form = dg.DoubleForm(CF((0, 1)), p=1, q=0, dim=2)
+    point = make_unit_square_mesh(maxh=0.6)(0.31, 0.39)
+
+    assert dx_form.wedge(dy_form)(point) == pytest.approx((0, 1, -1, 0))
+    assert dy_form.wedge(dx_form)(point) == pytest.approx((0, -1, 1, 0))
+
+
+@pytest.mark.parametrize("factor", [1, 1j], ids=["real", "complex"])
+@pytest.mark.parametrize("compact", [False, True], ids=["dense", "compact"])
+@pytest.mark.parametrize("operation", ["d", "wedge", "reverse wedge"])
+def test_top_form_structural_zero_preserves_scalar_type(
+    make_unit_square_mesh, factor, compact, operation
+):
+    if compact:
+        top = dg.KForm.from_independent((CF(factor),), k=2, dim=2)
+    else:
+        top = dg.TwoForm(CF((0, factor, -factor, 0), dims=(2, 2)))
+    one = dg.OneForm(CF((1, 0)))
+    if operation == "d":
+        result = top.d()
+    elif operation == "wedge":
+        result = top.wedge(one)
+    else:
+        result = one.wedge(top)
+    point = make_unit_square_mesh(maxh=0.6)(0.31, 0.39)
+
+    restored = pickle.loads(pickle.dumps(result))
+    for form in (result, restored):
+        assert isinstance(form, dg.ThreeForm)
+        assert form.degree == 3 and form.dim_space == 2
+        assert tuple(form.dims) == (2, 2, 2)
+        assert form.covariant_indices == "111"
+    for coefficient in (result, restored, result.Compile()):
+        assert coefficient.is_complex == (factor == 1j)
+        np.testing.assert_array_equal(coefficient(point), np.zeros(8))
+
+
+@pytest.mark.parametrize("factor", [1, 1j], ids=["real", "complex"])
+@pytest.mark.parametrize("operation", ["Trace", "CovLaplace"])
+def test_unrelated_derivative_zero_preserves_scalar_type(
+    make_unit_square_mesh, rm_euclidean_2d, factor, operation
+):
+    if operation == "Trace":
+        field = dg.TensorField(CF(factor) * Id(2), "11")
+    else:
+        field = dg.ScalarField(CF(factor) * x**2, dim=2)
+    value = getattr(rm_euclidean_2d, operation)(field)
+    result = value.Diff(Parameter(0), CF(1))
+    point = make_unit_square_mesh(maxh=0.6)(0.31, 0.39)
+
+    restored = pickle.loads(pickle.dumps(result))
+    for field in (result, restored):
+        assert isinstance(field, dg.ScalarField)
+        assert field.dim_space == 2
+        assert tuple(field.dims) == ()
+    for coefficient in (result, restored, result.Compile()):
+        assert coefficient.is_complex == (factor == 1j)
+        assert coefficient(point) == 0
 
 
 def test_real_form_scaling_uses_native_constant_path(monkeypatch):

@@ -139,10 +139,14 @@ Development snapshots (TestPyPI)
 Automatic TestPyPI publication is paused during source-only development.
 Previously published snapshots remain available.
 
-To install from TestPyPI (while still resolving dependencies from PyPI):
+Download a specific snapshot from TestPyPI, then install the downloaded wheel
+with dependencies from PyPI. The example uses the historical snapshot
+``0.3.2.dev2`` and requires a Python version and platform supported by its wheel.
 
 .. code-block:: bash
 
-   python -m pip install -i https://test.pypi.org/simple/ \
-     --extra-index-url https://pypi.org/simple \
-     ngsdiffgeo
+   python -m pip download --only-binary=:all: --no-deps \
+     --index-url https://test.pypi.org/simple/ --dest snapshot \
+     "ngsdiffgeo==0.3.2.dev2"
+   python -m pip install --index-url https://pypi.org/simple/ \
+     snapshot/ngsdiffgeo-0.3.2.dev2-*.whl

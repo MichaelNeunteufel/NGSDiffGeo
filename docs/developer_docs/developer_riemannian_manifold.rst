@@ -134,7 +134,11 @@ projector :math:`P_D=g_D^{-1}g_D`. For an upper/lower slot pair this is
 :math:`(P_D)^j{}_i A^i{}_j`. A double-form trace repeatedly contracts
 the first left and right axes and returns a scalar once both degrees
 reach zero. ``TraceSigma`` raises both axes of its ``(1,1)`` sigma operand
-and contracts one left/right pair. ``SlotInnerProduct`` is the complete
+and contracts one left/right pair. A typed ``sigma`` must have covariance
+mask ``"11"``, even when the first operand gives a scalar or formal-zero
+shortcut. Use ``M.Lower(sigma, index)`` to lower each contravariant axis
+before contracting. Raw rank-two coefficients are interpreted as covariant.
+``SlotInnerProduct`` is the complete
 double-form trace, with factorial normalization when ``forms=True``.
 Both ``Trace`` and ``SlotInnerProduct`` are complex-linear.
 

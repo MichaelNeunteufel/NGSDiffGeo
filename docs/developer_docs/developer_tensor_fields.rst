@@ -43,6 +43,11 @@ construction:
 Rank-zero tensor fields are valid. ``VectorFieldCoefficientFunction`` is the
 rank-one specialization with fixed covariance string ``"0"``.
 
+When scaling a tensor by a ``ScalarField`` with a known ambient dimension,
+that dimension must match the tensor dimension. This applies to multiplication
+in either order and to tensor division by a scalar. Numeric scalars and scalar
+coefficients with unspecified dimension also work.
+
 The C++ object owns the authoritative metadata. Python exposes
 ``covariant_indices`` and the full-shaped value graph as read-only properties.
 Python code should not duplicate this state in instance attributes.
@@ -118,6 +123,12 @@ operand, and ``Replace`` reconstructs the contraction from that operand.
 through the virtual ``Rewrap`` hook. It also participates in NGSolve's
 replacement and transformation caches. Derived tensor types override only
 ``Rewrap`` when the base transformation behavior is sufficient.
+
+``Replace`` requires each transformed node to support reconstruction. In
+NGSolve 6.2.2608 the native node produced by a Python complex literal
+multiplying a coefficient, such as ``1j * p`` for a parameter ``p``, raises
+``Transform not overloaded`` when replacing ``p``. Use
+``ngsolve.CF(1j) * p`` when the expression must support replacement.
 
 Directional ``Diff`` also uses ``Rewrap``, except when the wrapper itself is the
 differentiation variable, in which case NGSolve's direction is returned
