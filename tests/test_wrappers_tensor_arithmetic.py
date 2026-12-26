@@ -1,7 +1,9 @@
 """Typed tensor-field arithmetic must preserve variance and metric semantics."""
 
+import pickle
+
 import pytest
-from ngsolve import CF
+from ngsolve import CF, Parameter
 
 import ngsdiffgeo as dg
 from ngsdiffgeo import wrappers
@@ -79,3 +81,34 @@ def test_scalar_arithmetic_preserves_tensor_metadata():
 
     assert (2 * vector).covariant_indices == "0"
     assert (tensor / 2).covariant_indices == "10"
+
+
+@pytest.mark.parametrize("tensor_kind", ["vector", "rank-two"])
+@pytest.mark.parametrize("scalar_on_left", [True, False], ids=["scalar-left", "scalar-right"])
+@pytest.mark.parametrize(
+    "scalar_kind, value", [("constant", 0), ("parameter", 0), ("constant", 2)]
+)
+def test_typed_scalar_multiplication_retains_wrapper(
+    tensor_kind, scalar_on_left, scalar_kind, value, make_unit_square_mesh
+):
+    mesh = make_unit_square_mesh()
+    point = mesh(0.25, 0.4)
+    if tensor_kind == "vector":
+        tensor = dg.VectorField(CF((1, 2)))
+    else:
+        tensor = dg.TensorField(CF((1, 2, 3, 4), dims=(2, 2)), "11")
+    coefficient = Parameter(value) if scalar_kind == "parameter" else CF(value)
+    scalar = dg.ScalarField(coefficient, dim=2)
+    result = scalar * tensor if scalar_on_left else tensor * scalar
+    expected = tuple(tensor(point))
+    restored_pair = pickle.loads(pickle.dumps((scalar, result)))
+
+    for operand, product in ((scalar, result), restored_pair):
+        assert type(product) is type(tensor)
+        assert tuple(product.dims) == tuple(tensor.dims)
+        assert product.covariant_indices == tensor.covariant_indices
+        assert tuple(product(point)) == pytest.approx(
+            tuple(value * component for component in expected)
+        )
+        assert tuple(product.Diff(operand, CF(1))(point)) == pytest.approx(expected)
+        assert tuple(product.Replace({operand: CF(1)})(point)) == pytest.approx(expected)

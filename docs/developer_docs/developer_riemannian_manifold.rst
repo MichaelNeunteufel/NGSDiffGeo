@@ -207,7 +207,12 @@ Selected Python overloads
      - Uses the volume metric in 2D or 3D. The mathematical formula is
        for symmetric covariant rank-two tensors. The binding checks rank
        and variance. Symmetry is a precondition because the second
-       Ricci-slot term is formed by transposing the first.
+       Ricci-slot term is formed by transposing the first. With the default
+       Riemann convention the operator is
+       :math:`(\Delta_L h)_{ij}=(\Delta_g h)_{ij}-2R_{ikjl}h^{kl}-B_{ij}-B_{ji}`,
+       where :math:`B_{ij}=\mathrm{Ric}_{ia}g^{ab}h_{bj}`. The operator
+       annihilates the metric and gives the same result under either setting
+       of ``change_riemann_sign``.
 
 ``LeviCivitaSymbol(covariant=False)`` returns the metric-scaled volume tensor
 with all indices raised by default and all indices lowered when

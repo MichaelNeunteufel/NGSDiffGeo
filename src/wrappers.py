@@ -198,7 +198,9 @@ def _as_doubleform_like(obj, *, dim=None):
             raise TypeError(
                 "Wedge: dim must be provided or inferable for covariant (2,0) tensor"
             )
-        return DoubleForm(obj, p=1, q=1, dim=dim)
+        # Preserve the original tensor in the operation graph for Diff and Replace.
+        value = _cpp._ScaleCoefficient(obj, ngsolve.CF(1))
+        return DoubleForm(value, p=1, q=1, dim=dim)
     raise TypeError(
         "Wedge: expected DoubleForm or covariant (2,0) TensorField, but received type {}".format(
             type(obj)
@@ -573,11 +575,7 @@ def _multiply_scalar_field(self, other):
         return _scale_form(other, self)
     if isinstance(other, _CPP_TensorField):
         _common_form_dimension(self, other)
-        result = ngsolve.CoefficientFunction.__mul__(self, other)
-        return as_tensorfield(
-            result.Reshape(tuple(other.dims)),
-            covariant_indices=other.covariant_indices,
-        )
+        return other._scale(self)
     if isinstance(other, ngsolve.CoefficientFunction) and not _is_scalarfield_like(
         other
     ):

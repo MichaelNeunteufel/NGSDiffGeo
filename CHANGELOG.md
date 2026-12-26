@@ -16,6 +16,12 @@
   element edges.
 - Corrected the mapped-facet second fundamental form, full 3D matrix
   incompatibility, and mixed vector/one-form cross products.
+- The Lichnerowicz Laplacian annihilates the metric under both supported
+  Riemann sign conventions. The Ricci and Einstein linearizations in tutorial
+  12 use the corrected operator.
+- Typed scalar multiplication and implicit conversion to double forms preserve
+  symbolic operands for differentiation and replacement, including zero-valued
+  operands.
 - `InnerProduct` is linear in the first argument and conjugates the second
   for dense and compact fields. In a complex weak form use
   `M.InnerProduct(trial, test)`. To keep a bilinear one-form contraction,
