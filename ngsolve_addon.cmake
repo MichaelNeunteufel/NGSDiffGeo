@@ -97,9 +97,14 @@ macro(ngsolve_generate_stub_files module_name)
   set(stubgen_file "${stubgen_output_dir}/${module_name}.pyi")
 
   install(CODE "file(MAKE_DIRECTORY \"${stubgen_output_dir}\")
-    execute_process(COMMAND \"${Python3_EXECUTABLE}\" -m nanobind.stubgen
-      -i \"${stubgen_working_dir}\" -m \"${module_name}.${module_name}\"
-      -o \"${stubgen_file}\" COMMAND_ERROR_IS_FATAL ANY)")
+    execute_process(COMMAND \"${Python3_EXECUTABLE}\"
+      \"${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_native_stubs.py\"
+      \"${module_name}.${module_name}\"
+      \"${stubgen_working_dir}/${module_name}/$<TARGET_FILE_NAME:${module_name}>\"
+      \"${stubgen_file}\" RESULT_VARIABLE stubgen_status)
+    if(NOT stubgen_status EQUAL 0)
+      message(FATAL_ERROR \"Generating ${module_name} type stubs failed\")
+    endif()")
   install(FILES ${stubgen_file} DESTINATION ${ADDON_INSTALL_DIR_PYTHON}/${module_name})
 endmacro()
 

@@ -1,6 +1,7 @@
 """Inspect wheel identity and run the installed add-on on the active interpreter."""
 
 import argparse
+import ast
 import ctypes
 from email.parser import Parser
 from importlib.metadata import PackageNotFoundError, distribution
@@ -65,6 +66,8 @@ def inspect_wheel(path, target):
         assert filename_tags == set().union(*(parse_tag(tag) for tag in tags)), (path, tags)
         binaries = [name for name in wheel.namelist() if re.search(r"\.(so|dylib)(\.|$)", name)]
         assert binaries == [EXTENSION], binaries
+        stub = "ngsdiffgeo/ngsdiffgeo.pyi"
+        ast.parse(wheel.read(stub), filename=stub)
         for name in wheel.namelist():
             assert not ({".research", "AGENTS.md"} & set(Path(name).parts)), name
         print(path.name, tags, flush=True)
