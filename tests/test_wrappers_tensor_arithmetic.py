@@ -110,6 +110,24 @@ def test_scalar_operations_accept_compatible_dimensions(
 
 
 @pytest.mark.parametrize("tensor_kind", ["vector", "rank-two"])
+@pytest.mark.parametrize("operation", ["scalar-left", "scalar-right", "division"])
+def test_scalar_operations_reject_conflicting_dimensions(tensor_kind, operation):
+    if tensor_kind == "vector":
+        tensor = dg.VectorField(CF((1, 2)))
+    else:
+        tensor = dg.TensorField(CF((1, 2, 3, 4), dims=(2, 2)), "10")
+    scalar = dg.ScalarField(CF(2), dim=3)
+
+    with pytest.raises(ValueError, match="dimensions must match"):
+        if operation == "scalar-left":
+            _ = scalar * tensor
+        elif operation == "scalar-right":
+            _ = tensor * scalar
+        else:
+            _ = tensor / scalar
+
+
+@pytest.mark.parametrize("tensor_kind", ["vector", "rank-two"])
 @pytest.mark.parametrize("scalar_on_left", [True, False], ids=["scalar-left", "scalar-right"])
 @pytest.mark.parametrize(
     "scalar_kind, value", [("constant", 0), ("parameter", 0), ("constant", 2)]

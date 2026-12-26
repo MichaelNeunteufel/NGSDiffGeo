@@ -148,6 +148,23 @@ def test_equivalent_coercion_trace_sigma_tensor11_autopromotion(
     assert l2_error(mixed, explicit, mesh) == pytest.approx(0.0)
 
 
+@pytest.mark.parametrize("mask", ["10", "01", "00"])
+@pytest.mark.parametrize("form_kind", ["double-form", "formal-zero", "scalar"])
+def test_trace_sigma_rejects_non_covariant_typed_sigma(mask, form_kind):
+    manifold = dg.RiemannianManifold(CF((2, 0, 0, 3), dims=(2, 2)))
+    components = CF((1, 2, 3, 4), dims=(2, 2))
+    sigma = dg.TensorField(components, mask)
+    if form_kind == "double-form":
+        phi = dg.DoubleForm(components, p=1, q=1, dim=2)
+    elif form_kind == "formal-zero":
+        phi = dg.FormalZeroDoubleForm(1, 1, dim=2)
+    else:
+        phi = dg.ScalarField(CF(2), dim=2)
+
+    with pytest.raises(TypeError, match="TraceSigma.*covariant"):
+        manifold.TraceSigma(phi, sigma)
+
+
 @pytest.mark.parametrize(
     "mask, expected", [("11", 35 / 9), ("10", 29 / 3), ("01", 23 / 2), ("00", 29)]
 )

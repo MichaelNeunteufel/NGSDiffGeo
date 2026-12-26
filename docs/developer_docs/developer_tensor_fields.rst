@@ -43,6 +43,11 @@ construction:
 Rank-zero tensor fields are valid. ``VectorFieldCoefficientFunction`` is the
 rank-one specialization with fixed covariance string ``"0"``.
 
+When scaling a tensor by a ``ScalarField`` with a known ambient dimension,
+that dimension must match the tensor dimension. This applies to multiplication
+in either order and to tensor division by a scalar. Numeric scalars and scalar
+coefficients with unspecified dimension also work.
+
 The C++ object owns the authoritative metadata. Python exposes
 ``covariant_indices`` and the full-shaped value graph as read-only properties.
 Python code should not duplicate this state in instance attributes.

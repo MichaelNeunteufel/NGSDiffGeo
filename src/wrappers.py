@@ -574,7 +574,6 @@ def _multiply_scalar_field(self, other):
     if isinstance(other, (_CPP_KForm, _CPP_DoubleForm)):
         return _scale_form(other, self)
     if isinstance(other, _CPP_TensorField):
-        _common_form_dimension(self, other)
         return other._scale(self)
     if isinstance(other, ngsolve.CoefficientFunction) and not _is_scalarfield_like(
         other
@@ -1609,6 +1608,7 @@ class _TensorFieldOperations:
 
     def _scale(self, other, divide=False):
         _require_scalar(other, type(self).__name__, "/" if divide else "*")
+        _common_form_dimension(self, other)
         factor = (
             other
             if isinstance(other, ngsolve.CoefficientFunction)
@@ -2409,6 +2409,8 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         return as_tensorfield(out, dim=self.dim)
 
     def TraceSigma(self, tf, sigma, vb=ngsolve.VOL):
+        if isinstance(sigma, _CPP_TensorField) and sigma.covariant_indices != "11":
+            raise TypeError("TraceSigma: sigma must be a fully covariant rank-two tensor")
         if is_formal_zero(tf) or isinstance(tf, (DoubleForm, _CPP_DoubleForm)):
             return _trace_sigma_formal(self, tf, sigma, vb=vb)
         if _is_scalarfield_like(tf):
