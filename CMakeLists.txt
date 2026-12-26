@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 # change this to your desired addon name
-# make sure, that the name matches exactly the argument of PYBIND11_MODULE()
+# make sure, that the name matches exactly the argument of NB_MODULE()
 set(addon_name ngsdiffgeo)
 
 project(${addon_name})

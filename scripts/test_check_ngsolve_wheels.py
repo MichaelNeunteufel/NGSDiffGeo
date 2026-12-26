@@ -65,9 +65,29 @@ def test_preflight_rejects_mismatched_interpreter_and_abi():
         wheel_coverage([], Requirement("ngsolve"), {("Linux", "cp312"): Version("3.13.1")})
 
 
-def test_package_build_and_runtime_use_the_same_pybind11_pair():
+def test_abi3_wheel_respects_index_python_bounds():
+    versions = {
+        ("Linux", "cp311"): Version("3.11.15"),
+        ("Linux", "cp312"): Version("3.12.13"),
+        ("Linux", "cp313"): Version("3.13.12"),
+    }
+    version = Version("6.2.2608.post153.dev0")
+    requirement = Requirement(f"netgen-mesher=={version}")
+    wheel = {
+        "filename": f"netgen_mesher-{version}-cp312-abi3-manylinux_2_28_x86_64.whl",
+        "requires-python": ">=3.10",
+    }
+    assert wheel_coverage([wheel], requirement, versions)[version] == {
+        ("Linux", "cp312"), ("Linux", "cp313"),
+    }
+
+    wheel["requires-python"] = ">=3.14,<3.15"
+    assert wheel_coverage([wheel], requirement, versions)[version] == set()
+
+
+def test_package_build_and_runtime_use_the_same_nanobind_pair():
     project = _read_toml(Path(__file__).resolve().parents[1] / "pyproject.toml")
     ngsolve = upstream_requirement(project, "ngsolve")
-    assert ngsolve.specifier == "==6.2.2608.post471.dev0"
-    assert Version("6.2.2608.post483.dev0") not in ngsolve.specifier
-    assert upstream_requirement(project, "netgen-mesher").specifier == "==6.2.2608.post129.dev0"
+    assert ngsolve.specifier == "==6.2.2608.post523.dev0"
+    assert Version("6.2.2608.post508.dev0") not in ngsolve.specifier
+    assert upstream_requirement(project, "netgen-mesher").specifier == "==6.2.2608.post153.dev0"

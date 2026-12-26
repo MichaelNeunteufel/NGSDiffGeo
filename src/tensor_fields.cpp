@@ -635,7 +635,7 @@ namespace ngfem
       reg_vector_field_cf;
 }
 
-void ExportTensorFields(py::module m)
+void ExportTensorFields(py::module_ m)
 {
   using namespace ngfem;
   using std::shared_ptr;
@@ -646,24 +646,31 @@ void ExportTensorFields(py::module m)
     const std::string message = std::string(old_name) +
                                 " is deprecated. Use " + replacement;
     if (PyErr_WarnEx(PyExc_DeprecationWarning, message.c_str(), 2) < 0)
-      throw py::error_already_set();
+      throw py::python_error();
   };
 
   // TensorField
   py::class_<TensorFieldCoefficientFunction,
-             CoefficientFunction,
-             shared_ptr<TensorFieldCoefficientFunction>>(
+             CoefficientFunction>(
       m, "TensorField",
       "Coefficient-function wrapper carrying tensor-axis variance metadata.")
-      .def(py::init([](shared_ptr<CoefficientFunction> cf, string cov_indices)
-                    { return TensorFieldCF(cf, cov_indices); }),
+      .def(py::new_([](shared_ptr<CoefficientFunction> cf, string cov_indices)
+                    {
+                      auto field = TensorFieldCF(cf, cov_indices);
+                      // Explicit TensorField construction discards a form or
+                      // vector's Python dispatch while retaining all values.
+                      if (typeid(*field) != typeid(TensorFieldCoefficientFunction))
+                        return make_shared<TensorFieldCoefficientFunction>(
+                            field->GetFullCoefficient(), field->Meta());
+                      return field;
+                    }),
            py::arg("cf"), py::arg("covariant_indices"),
            "Wrap cf as a tensor field. Use '1' for covariant and '0' for contravariant axes.")
 
-      .def_property_readonly("covariant_indices",
+      .def_prop_ro("covariant_indices",
                              &TensorFieldCoefficientFunction::GetCovariantIndices,
                              "Variance string with one '0' or '1' per tensor axis.")
-      .def_property_readonly("coef",
+      .def_prop_ro("coef",
                              &TensorFieldCoefficientFunction::GetFullCoefficient,
                              "The wrapped full-shaped NGSolve coefficient function.")
 
@@ -675,10 +682,9 @@ void ExportTensorFields(py::module m)
 
   // VectorField
   py::class_<VectorFieldCoefficientFunction,
-             TensorFieldCoefficientFunction,
-             shared_ptr<VectorFieldCoefficientFunction>>(
+             TensorFieldCoefficientFunction>(
       m, "VectorField", "Contravariant rank-one tensor field.")
-      .def(py::init([](shared_ptr<CoefficientFunction> cf)
+      .def(py::new_([](shared_ptr<CoefficientFunction> cf)
                     { return VectorFieldCF(cf); }),
            py::arg("cf"), "Wrap a vector-valued coefficient function as a VectorField.")
       .def_static("from_cf", [warn_deprecated](shared_ptr<CoefficientFunction> cf)

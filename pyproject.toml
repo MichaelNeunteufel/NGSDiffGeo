@@ -3,9 +3,9 @@
 name = "ngsdiffgeo"
 dynamic = ["version"]
 dependencies = [
-  # The extension shares the upstream C++ and pybind11 ABI.
-  "ngsolve==6.2.2608.post471.dev0",
-  "netgen-mesher==6.2.2608.post129.dev0",
+  # The extension shares the upstream C++ and nanobind ABI.
+  "ngsolve==6.2.2608.post523.dev0",
+  "netgen-mesher==6.2.2608.post153.dev0",
   "mkl<2026; platform_system == 'Linux' and platform_machine == 'x86_64'",
 ]
 # version = "0.0.1.dev6"
@@ -13,7 +13,7 @@ authors = [{name="Michael Neunteufel"}]
 description = "Differential geometry tools for NGSolve"
 urls = {github="https://github.com/MichaelNeunteufel/NGSDiffGeo"}
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 classifiers = [
   "License :: OSI Approved :: GNU Lesser General Public License v3 (LGPLv3)",
 ]
@@ -21,12 +21,12 @@ classifiers = [
 # Keep the pip build SDK and wheel runtime on the same upstream releases.
 [build-system]
 requires = [
-            "ngsolve==6.2.2608.post471.dev0",
-            "netgen-mesher==6.2.2608.post129.dev0",
+            "ngsolve==6.2.2608.post523.dev0",
+            "netgen-mesher==6.2.2608.post153.dev0",
             "scikit-build-core>=0.9.0",
             "setuptools>=80",
             "setuptools-scm>=8",
-            "pybind11_stubgen",
+            "nanobind",
             "cmake",
             "toml;  python_version >= '3.11'",
             "tomli>=1.1.0; python_version < '3.11'",
@@ -73,7 +73,7 @@ archs = ["x86_64"]
 repair-wheel-command = """
 auditwheel show {wheel} &&
 auditwheel repair --plat manylinux_2_28_x86_64 --only-plat \
-  --exclude 'libng*.so*' --exclude 'libnetgen*.so*' -w {dest_dir} {wheel}
+  --exclude 'libng*.so*' --exclude 'libnetgen*.so*' --exclude 'libnanobind*.so*' -w {dest_dir} {wheel}
 """
 
 [tool.cibuildwheel.macos]

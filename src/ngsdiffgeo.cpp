@@ -47,7 +47,7 @@ namespace
 
         py::dict types;
         for (const auto &[name, count] : type_counts)
-            types[py::str(name)] = py::int_(count);
+            types[py::str(name.c_str())] = py::int_(count);
 
         py::dict out;
         out["visits"] = py::int_(visits);
@@ -62,7 +62,7 @@ namespace
     }
 }
 
-PYBIND11_MODULE(ngsdiffgeo, m)
+NB_MODULE(ngsdiffgeo, m)
 {
     m.def("CFStats", &CoefficientFunctionStats,
           "Return debug statistics for a CoefficientFunction expression tree. "

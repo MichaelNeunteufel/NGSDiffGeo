@@ -413,7 +413,7 @@ def _can_preserve_11_doubleform_refinement(double_form, tensor):
 
 class _KFormMeta(type):
     def __instancecheck__(cls, obj):
-        # All pybind forms (ScalarField/OneForm/...) are subclasses of _CPP_KForm.
+        # All native forms (ScalarField/OneForm/...) are subclasses of _CPP_KForm.
         return isinstance(obj, _CPP_KForm)
 
 
@@ -421,7 +421,7 @@ class KForm(metaclass=_KFormMeta):
     """
     Public Python 'KForm' wrapper/factory.
 
-    - `isinstance(x, dg.KForm)` is True for any pybind k-form (including wrappers).
+    - `isinstance(x, dg.KForm)` is True for any native k-form (including wrappers).
     - Calling `dg.KForm(cf, k=..., dim=...)` returns a typed wrapper instance.
     """
 
@@ -466,29 +466,7 @@ class _KFormOperations:
     """Shared arithmetic keeps the semantic operands in the value graph."""
 
     def _wrap(self, cf):
-        result = (
-            cf
-            if (
-                isinstance(cf, _CPP_KForm)
-                and cf.degree == self.degree
-                and cf.dim_space == self.dim_space
-            )
-            else as_kform(cf, k=self.degree, dim=self.dim_space)
-        )
-        if isinstance(self, _KFormOperations) and not isinstance(
-            result, _KFormOperations
-        ):
-            if type(self) is ScalarField:
-                return ScalarField(result, dim=self.dim_space)
-            if type(self) is OneForm:
-                return OneForm(result)
-            if type(self) is TwoForm:
-                return TwoForm(result, dim=self.dim_space)
-            if type(self) is ThreeForm:
-                return ThreeForm(result, dim=self.dim_space)
-            if type(self) is GenericKForm:
-                return GenericKForm(result, k=self.degree, dim=self.dim_space)
-        return result
+        return as_kform(cf, k=self.degree, dim=self.dim_space)
 
     def _add(self, other, subtract=False):
         self, other = _resolve_form_dimensions(self, other)
@@ -544,6 +522,8 @@ class _KFormOperations:
         return self._add(other, subtract=True)
 
     def __rsub__(self, other):
+        if isinstance(other, _CPP_TensorField) and not isinstance(other, _CPP_KForm):
+            return NotImplemented
         self, other = _resolve_form_dimensions(self, other)
         left = (
             other
@@ -577,34 +557,32 @@ class _KFormOperations:
         return inv_star(self, M, vb=vb)
 
 
-class _SpecializedKFormMeta(type(_CPP_KForm)):
-    def __instancecheck__(cls, obj):
-        return isinstance(obj, cls._native_kform_type)
+# Give native return values and Python-constructed forms the same public type.
+# The extension supplies allocation and ownership, and Python normalizes the
+# constructor arguments that can also be expressed as component tuples.
+ScalarField = _CPP_ScalarField
+OneForm = _CPP_OneForm
+TwoForm = _CPP_TwoForm
+ThreeForm = _CPP_ThreeForm
+GenericKForm = _CPP_KForm
 
-
-class ScalarField(_KFormOperations, _CPP_ScalarField, metaclass=_SpecializedKFormMeta):
-    _native_kform_type = _CPP_ScalarField
-
-    def __init__(self, cf, *, dim=-1):
-        _CPP_ScalarField.__init__(self, cf, dim=_integer(dim, "dim"))
-
-    def __mul__(self, other):
-        if not isinstance(other, (numbers.Number, ngsolve.CoefficientFunction)):
-            return ngsolve.CoefficientFunction.__mul__(self, other)
-        if isinstance(other, (_CPP_KForm, _CPP_DoubleForm)):
-            return _scale_form(other, self)
-        if isinstance(other, _CPP_TensorField):
-            _common_form_dimension(self, other)
-            result = ngsolve.CoefficientFunction.__mul__(self, other)
-            return as_tensorfield(
-                result.Reshape(tuple(other.dims)),
-                covariant_indices=other.covariant_indices,
-            )
-        if isinstance(other, ngsolve.CoefficientFunction) and not _is_scalarfield_like(
-            other
-        ):
-            return ngsolve.CoefficientFunction.__mul__(self, other)
-        return _scale_form(self, other)
+def _multiply_scalar_field(self, other):
+    if not isinstance(other, (numbers.Number, ngsolve.CoefficientFunction)):
+        return ngsolve.CoefficientFunction.__mul__(self, other)
+    if isinstance(other, (_CPP_KForm, _CPP_DoubleForm)):
+        return _scale_form(other, self)
+    if isinstance(other, _CPP_TensorField):
+        _common_form_dimension(self, other)
+        result = ngsolve.CoefficientFunction.__mul__(self, other)
+        return as_tensorfield(
+            result.Reshape(tuple(other.dims)),
+            covariant_indices=other.covariant_indices,
+        )
+    if isinstance(other, ngsolve.CoefficientFunction) and not _is_scalarfield_like(
+        other
+    ):
+        return ngsolve.CoefficientFunction.__mul__(self, other)
+    return _scale_form(self, other)
 
 
 def _compact_coefficient_from_tuple(components, *, k, dim):
@@ -619,54 +597,22 @@ def _compact_coefficient_from_tuple(components, *, k, dim):
     return KForm.from_independent(components, k=k, dim=dim).coef
 
 
-class OneForm(_KFormOperations, _CPP_OneForm, metaclass=_SpecializedKFormMeta):
-    _native_kform_type = _CPP_OneForm
-
-    def __init__(self, cf):
-        if isinstance(cf, tuple):
-            if not cf:
-                raise ValueError("form component tuple must not be empty")
-            cf = ngsolve.CF(cf)
-            if not cf.dims:
-                cf = cf.Reshape((1,))
-        _CPP_OneForm.__init__(self, cf)
-
-
-class TwoForm(_KFormOperations, _CPP_TwoForm, metaclass=_SpecializedKFormMeta):
-    _native_kform_type = _CPP_TwoForm
-
-    def __init__(self, cf, *, dim=-1):
-        dim = _integer(dim, "dim")
-        if isinstance(cf, tuple):
-            cf = _compact_coefficient_from_tuple(cf, k=2, dim=dim)
-        _CPP_TwoForm.__init__(self, cf, dim=dim)
-
-
-class ThreeForm(_KFormOperations, _CPP_ThreeForm, metaclass=_SpecializedKFormMeta):
-    _native_kform_type = _CPP_ThreeForm
-
-    def __init__(self, cf, *, dim=-1):
-        dim = _integer(dim, "dim")
-        if isinstance(cf, tuple):
-            cf = _compact_coefficient_from_tuple(cf, k=3, dim=dim)
-        _CPP_ThreeForm.__init__(self, cf, dim=dim)
-
-
-class GenericKForm(_KFormOperations, _CPP_KForm):
-    def __init__(self, cf, *, k, dim):
-        _CPP_KForm.__init__(self, cf, k=_integer(k, "k"), dim=_integer(dim, "dim"))
+def _one_form_tuple_coefficient(components):
+    if not components:
+        raise ValueError("form component tuple must not be empty")
+    coefficient = ngsolve.CF(components)
+    if not coefficient.dims:
+        coefficient = coefficient.Reshape((1,))
+    return coefficient
 
 
 def _install_operation_surface(target, source, names):
-    """Install one audited Python operation surface on a native pybind type."""
+    """Install the Python operations on a native form type."""
     for name in names:
         setattr(target, name, source.__dict__[name])
 
 
-# Native C++ operations return one of the registered pybind K-form classes.
-# Give those values the public arithmetic surface so valid results can cross
-# the binding exactly once. Python wrapper receivers retain their historical
-# exact result type through _KFormOperations._wrap.
+# Native form results use the same operations as directly constructed forms.
 _KFORM_OPERATION_SURFACE = (
     "_wrap",
     "_add",
@@ -689,35 +635,17 @@ _install_operation_surface(_CPP_KForm, _KFormOperations, _KFORM_OPERATION_SURFAC
 # their generic multiplication with tensors and integration symbols while the
 # shared reverse-multiplication method still routes real literals through the
 # native constant-scaling fast path.
-setattr(_CPP_ScalarField, "__mul__", ScalarField.__dict__["__mul__"])
+ScalarField.__mul__ = _multiply_scalar_field
 
 
-class _DoubleFormMeta(type(_CPP_DoubleForm)):
-    def __instancecheck__(cls, obj):
-        return isinstance(obj, _CPP_DoubleForm)
-
-
-class DoubleForm(_CPP_DoubleForm, metaclass=_DoubleFormMeta):
-    def __init__(self, cf, *, p, q, dim):
-        _CPP_DoubleForm.__init__(
-            self, cf, p=_integer(p, "p"), q=_integer(q, "q"), dim=_integer(dim, "dim")
-        )
-
+class _DoubleFormOperations:
     def _wrap(self, cf):
-        result = as_doubleform(
+        return as_doubleform(
             cf,
             p=self.degree_left,
             q=self.degree_right,
             dim=self.dim_space,
         )
-        if type(self) is DoubleForm and type(result) is _CPP_DoubleForm:
-            return DoubleForm(
-                result,
-                p=self.degree_left,
-                q=self.degree_right,
-                dim=self.dim_space,
-            )
-        return result
 
     def _is_overflow_zero_degree(self):
         return self.degree_left > self.dim_space or self.degree_right > self.dim_space
@@ -840,18 +768,10 @@ class DoubleForm(_CPP_DoubleForm, metaclass=_DoubleFormMeta):
     def inv_star(self, M, vb=ngsolve.VOL, slot="both"):
         return inv_star(self, M, vb=vb, slot=slot)
 
-    @property
-    def trans(self):
-        out = _CPP_DoubleForm.trans.__get__(self)
-        return as_doubleform(out)
-
     def __pow__(self, power):
         return WedgePower(self, power)
 
 
-# Native C++ operations return the registered pybind base type, not the Python
-# subclass above. Give those values the same public operation surface so they
-# can be returned directly without an otherwise redundant native re-wrapper.
 _DOUBLE_FORM_OPERATION_SURFACE = (
     "_wrap",
     "_is_overflow_zero_degree",
@@ -871,7 +791,8 @@ _DOUBLE_FORM_OPERATION_SURFACE = (
     "inv_star",
     "__pow__",
 )
-_install_operation_surface(_CPP_DoubleForm, DoubleForm, _DOUBLE_FORM_OPERATION_SURFACE)
+DoubleForm = _CPP_DoubleForm
+_install_operation_surface(DoubleForm, _DoubleFormOperations, _DOUBLE_FORM_OPERATION_SURFACE)
 
 
 class FormalZeroBase:
@@ -1745,48 +1666,53 @@ class _TensorFieldOperations:
         return self._scale(other, divide=True)
 
 
-class VectorField(_TensorFieldOperations, _CPP_VectorField):
-    def __init__(self, cf):
-        _CPP_VectorField.__init__(self, cf)
+TensorField = _CPP_TensorField
+VectorField = _CPP_VectorField
 
-    def _wrap(self, cf):
-        return as_vectorfield(cf)
+_TENSOR_FIELD_OPERATION_SURFACE = (
+    "_validate_addend",
+    "_add",
+    "_scale",
+    "__add__",
+    "__radd__",
+    "__sub__",
+    "__rsub__",
+    "__neg__",
+    "__mul__",
+    "__rmul__",
+    "__truediv__",
+)
+_install_operation_surface(TensorField, _TensorFieldOperations, _TENSOR_FIELD_OPERATION_SURFACE)
+
+
+def _wrap_tensor_field(self, cf):
+    return as_tensorfield(cf, covariant_indices=self.covariant_indices)
+
+
+def _tensor_field_power(self, power):
+    if self.covariant_indices != "11":
+        return NotImplemented
+    return WedgePower(self, power)
+
+
+TensorField._wrap = _wrap_tensor_field
+TensorField.__pow__ = _tensor_field_power
+_CPP_KForm.__pow__ = ngsolve.CoefficientFunction.__pow__
+VectorField.__pow__ = ngsolve.CoefficientFunction.__pow__
 
 
 def as_vectorfield(cf):
     if isinstance(cf, VectorField):
         return cf
-    if isinstance(cf, _CPP_VectorField):
-        return VectorField(cf)
     return VectorField(cf)
 
 
-class TensorField(_TensorFieldOperations, _CPP_TensorField):
-    def __init__(self, cf, covariant_indices):
-        _CPP_TensorField.__init__(self, cf, covariant_indices=covariant_indices)
-
-    def _wrap(self, cf):
-        return as_tensorfield(cf, covariant_indices=self.covariant_indices)
-
-    def __pow__(self, power):
-        if self.covariant_indices != "11":
-            return NotImplemented
-        return WedgePower(self, power)
-
-
 def as_tensorfield(cf, *, covariant_indices=None, dim=-1):
-    if isinstance(cf, TensorField) and (
-        covariant_indices is None or covariant_indices == cf.covariant_indices
-    ):
-        return cf
     if covariant_indices is None:
         try:
             covariant_indices = cf.covariant_indices
         except Exception:
             covariant_indices = ""
-    # if isinstance(cf, _CPP_TensorField):
-    #     return TensorField(cf, covariant_indices=covariant_indices)
-    # return TensorField(cf, covariant_indices=covariant_indices)
     if covariant_indices == "":
         if dim is None or dim < 1:
             dim = _infer_dim(cf)
@@ -2266,8 +2192,10 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         )
 
     def ProjectTensor(self, tf, mode="none"):
-        tf_wrapped = as_tensorfield(tf, dim=self.dim)
-        out = _CPP_RiemannianManifold.ProjectTensor(self, tf_wrapped, mode)
+        # The projection graph must retain the original typed operand so
+        # replacing the wrapper itself reaches the projected coefficients.
+        operand = tf if isinstance(tf, _CPP_TensorField) else as_tensorfield(tf, dim=self.dim)
+        out = _CPP_RiemannianManifold.ProjectTensor(self, operand, mode)
         mode_str = str(mode).lower()
 
         if isinstance(

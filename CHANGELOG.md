@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Requires NGSolve `6.2.2608.post412.dev0` or newer. The configured wheel
-  targets are CPython 3.11–3.13 on Linux x86-64 and macOS universal2.
+- Builds against the nanobind NGSolve/Netgen SDK. The configured wheel targets
+  are CPython 3.12 and 3.13 on Linux x86-64 and macOS universal2.
   Linux wheels target `manylinux_2_28_x86_64` through auditwheel.
 - Added double-form action, mixed covariant Hessian and formal adjoint,
   divided metric powers and traces, trace-free projection, and a one-form

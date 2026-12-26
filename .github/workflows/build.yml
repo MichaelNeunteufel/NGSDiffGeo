@@ -20,7 +20,7 @@ on:
       - main
 
 env:
-  CIBW_BUILD: cp311-* cp312-* cp313-*
+  CIBW_BUILD: cp312-* cp313-*
   # Enable binary publication only after qualifying corrected official wheels.
   RELEASE_MODE: source-only
 
@@ -70,8 +70,8 @@ jobs:
       needs.upstream_wheels.outputs.available == 'false')
     runs-on: ubuntu-24.04
     env:
-      NGSOLVE_REVISION: 16f8670dcb8d939f86f58c1a4916d8e5248c2abc
-      NETGEN_REVISION: 2f90bfc917815100eb8974a57cabe2a904a7582e
+      NGSOLVE_REVISION: 489e8f16b8f1feeaa16f5b1aa1fa7800a79ed089
+      NETGEN_REVISION: 7ce8fc16e1ed0a7fae6f750fab12b71f7caee283
       BLOCKED_GRADIENT_FIX: f04f3fda2cde2f69e631103a4fdd742b86ce07e2
       CMAKE_BUILD_PARALLEL_LEVEL: 2
     steps:
@@ -87,7 +87,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build liblapacke-dev libocct-data-exchange-dev libocct-draw-dev occt-misc libtbb-dev catch2 pandoc
           dpkg-query -W catch2 liblapacke-dev libocct-data-exchange-dev libtbb-dev pandoc
-          python -m pip install numpy packaging pytest pybind11-stubgen -r docs/requirements.txt
+          python -m pip install numpy packaging pytest nanobind -r docs/requirements.txt
       - name: Set paths for the NGSolve source installation
         run: |
           prefix="$RUNNER_TEMP/ngsolve-install"
@@ -412,7 +412,7 @@ jobs:
       - name: Install package + test deps
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pytest "mkl<2026"
+          python -m pip install packaging pytest "mkl<2026"
           set -- wheels/*-cp312-cp312-manylinux_2_28_x86_64.whl
           test "$#" -eq 1 && test -f "$1"
           python -m pip install --only-binary=:all: "$1"
@@ -440,6 +440,18 @@ jobs:
 
           echo "Found MKL in: $MKL_DIR"
           echo "LD_LIBRARY_PATH=$MKL_DIR:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Verify the deterministic blocked gradient regression
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y catch2 ninja-build
+          regression="$RUNNER_TEMP/blocked-gradient"
+          cmake -S tests/blocked_gradient -B "$regression" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$(command -v python)"
+          cmake --build "$regression"
+          (cd "$regression" && ./blocked_gradient)
+          NGSOLVE_PREFIX="$(python -c 'import sys; print(sys.prefix)')" \
+            PYTHONPATH="$PWD/scripts:$regression:$PYTHONPATH" python tests/blocked_gradient/mixed_gradient.py
 
       - name: Run tests
         run: |

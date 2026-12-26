@@ -27,6 +27,17 @@ def test_as_kform_high_degree_invalid_rank_raises():
         dg_wrappers.as_kform(cf, k=4, dim=2)
 
 
+def test_explicit_tensor_constructor_discards_form_dispatch(rm_euclidean_2d):
+    form = dg.DoubleForm(Id(2), p=1, q=1, dim=2)
+    tensor = dg.TensorField(form, "11")
+
+    assert type(tensor) is dg.TensorField
+    assert tensor.covariant_indices == "11"
+    assert isinstance(
+        rm_euclidean_2d.CovDiv(rm_euclidean_2d.CovDiv(tensor)), dg.ScalarField
+    )
+
+
 def test_as_doubleform_infers_degrees_from_doubleform():
     df = dg.DoubleForm(CF((x, y, 1 + x, 1 + y), dims=(2, 2)), p=1, q=1, dim=2)
     out = dg_wrappers.as_doubleform(df)

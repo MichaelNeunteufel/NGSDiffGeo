@@ -1010,12 +1010,12 @@ namespace ngfem
 
 }
 
-void ExportGradCF(py::module m)
+void ExportGradCF(py::module_ m)
 {
     using namespace ngfem;
 
     m.attr("GradProxy") =
-        py::module_::import("ngsolve.comp").attr("ProxyFunction");
+        py::module_::import_("ngsolve.comp").attr("ProxyFunction");
     m.def(
         "GradCF",
         [](shared_ptr<CoefficientFunction> cf, int dim, bool surface)

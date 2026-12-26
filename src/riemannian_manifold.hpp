@@ -236,6 +236,6 @@ namespace ngfem
 }
 
 #include <python_ngstd.hpp>
-void ExportRiemannianManifold(py::module m);
+void ExportRiemannianManifold(py::module_ m);
 
 #endif // NGSDIFFGEO_RIEMANNIAN_MANIFOLD_HPP

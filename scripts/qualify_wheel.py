@@ -20,7 +20,7 @@ from packaging.utils import parse_wheel_filename
 
 EXTENSION = "ngsdiffgeo/ngsdiffgeo.so"
 UPSTREAM_LIBRARY = re.compile(
-    r"^(lib(?:ng(?:solve|core|comp|fem|std|bla|la|bem|sbem|sfmm|lib|gui)|netgen))[.-]"
+    r"^(lib(?:ng(?:solve|core|comp|fem|std|bla|la|bem|sbem|sfmm|lib|gui)|netgen|nanobind))[.-]"
 )
 
 UPSTREAM_PACKAGES = ("ngsolve", "netgen-mesher")
@@ -165,6 +165,7 @@ def smoke_runtime(arch, upstream_prefix, source):
     libraries = sorted(path for path in loaded if UPSTREAM_LIBRARY.match(path.name))
     assert any(path.name.startswith("libngsolve.") for path in libraries), libraries
     assert any(path.name.startswith("libngcore.") for path in libraries), libraries
+    assert any(path.name.startswith("libnanobind.") for path in libraries), libraries
     logical_names = {UPSTREAM_LIBRARY.match(path.name)[1] for path in libraries}
     assert len(logical_names) == len(libraries), libraries
     assert all(path.is_relative_to(upstream_root) for path in libraries), libraries

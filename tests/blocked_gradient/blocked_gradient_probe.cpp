@@ -3,9 +3,7 @@
 
 #include <algorithm>
 
-namespace py = pybind11;
-
-PYBIND11_MODULE(blocked_gradient_probe, module)
+NB_MODULE(blocked_gradient_probe, module)
 {
   module.def("element_matrix",
     [](const std::shared_ptr<ngcomp::FESpace> & space,

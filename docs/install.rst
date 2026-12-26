@@ -5,10 +5,17 @@ Published releases are available on `PyPI <https://pypi.org/project/ngsdiffgeo/>
 Build this development checkout from source with CMake. Package publication
 is paused pending qualification with corrected official upstream wheels.
 
-The binary build and runtime requirements in ``pyproject.toml`` still declare
-NGSolve 6.2.2608.post471.dev0 and Netgen 6.2.2608.post129.dev0. That pair has a
-known blocked-gradient initialization defect. The CMake source build uses the
-merged fix and its matching pybind11-based Netgen revision listed below.
+The development build uses NGSolve and Netgen's nanobind bindings. The
+provisional binary pins are NGSolve 6.2.2608.post523.dev0 and Netgen
+6.2.2608.post153.dev0. The dependency index currently excludes that Netgen
+version on the release interpreters. Use the pinned source SDK below for
+development builds.
+
+Python pickles depend on the upstream SDK and its Python bindings.
+Keep the original environment for reading archives created with a
+pybind11-based SDK and regenerate the coefficient graphs in the
+nanobind environment when migrating.
+
 For NGSolve 6.2.2607 or the stable 6.2.2608 release, use NGSDiffGeo v0.3.1.
 
 For NGSolve installation options and supported platforms, see
@@ -18,7 +25,7 @@ For NGSolve installation options and supported platforms, see
 Release wheel targets
 ~~~~~~~~~~~~~~~~~~~~~
 
-Package metadata requires Python 3.10 or later. This release's configured
+Package metadata requires Python 3.12 or later. This release's configured
 binary targets are listed below. Native qualification runs on each listed
 architecture in CI before release.
 
@@ -28,10 +35,10 @@ architecture in CI before release.
    * - CPython
      - Platform
      - Wheel target
-   * - 3.11, 3.12, 3.13
+   * - 3.12, 3.13
      - Linux x86-64
      - ``manylinux_2_28_x86_64``, with separately installed NGSolve and Netgen
-   * - 3.11, 3.12, 3.13
+   * - 3.12, 3.13
      - macOS Intel and Apple silicon
      - ``macosx_10_15_universal2``, with macOS 10.15 for Intel and 11.0 for Apple silicon
 
@@ -60,10 +67,10 @@ Install NGSDiffGeo into a dedicated virtual environment:
 Build the development checkout from source
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Source CI uses `NGSolve commit 16f8670dc
-<https://github.com/NGSolve/ngsolve/commit/16f8670dcb8d939f86f58c1a4916d8e5248c2abc>`_
-with its `Netgen submodule at 2f90bfc9
-<https://github.com/NGSolve/netgen/commit/2f90bfc917815100eb8974a57cabe2a904a7582e>`_.
+Source CI uses `NGSolve commit 489e8f16b
+<https://github.com/NGSolve/ngsolve/commit/489e8f16b8f1feeaa16f5b1aa1fa7800a79ed089>`_
+with its `Netgen submodule at 7ce8fc16
+<https://github.com/NGSolve/netgen/commit/7ce8fc16e1ed0a7fae6f750fab12b71f7caee283>`_.
 Check out that NGSolve revision, initialize its submodules recursively and
 follow the NGSolve installation guide to build it with Python enabled.
 Then build NGSDiffGeo with CMake in the same environment.
@@ -80,7 +87,7 @@ Prerequisites
 2. A C++ toolchain and CMake (Linux/macOS: GCC/Clang; Windows: Visual Studio).
 3. Python build tools for the chosen installation method. The pip build
    requirements are listed in ``[build-system].requires`` in ``pyproject.toml``;
-   the CMake installation also uses ``pybind11_stubgen`` to generate type stubs.
+   the CMake installation also uses ``nanobind.stubgen`` to generate type stubs.
 
 Clone the repository:
 

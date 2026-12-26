@@ -93,16 +93,14 @@ else()
 endif()
 
 macro(ngsolve_generate_stub_files module_name)
-  set(stubgen_generation_code "execute_process(WORKING_DIRECTORY ${stubgen_working_dir} COMMAND ${Python3_EXECUTABLE} -m pybind11_stubgen --ignore-all-errors -o ${CMAKE_CURRENT_BINARY_DIR}/stubs ${module_name})")
-  set(stubgen_directory "${CMAKE_CURRENT_BINARY_DIR}/stubs/${module_name}/")
-  set(stubgen_file "${CMAKE_CURRENT_BINARY_DIR}/stubs/${module_name}.pyi")
-  set(stubgen_install_destination ${ADDON_INSTALL_DIR_PYTHON}/${module_name}/)
+  set(stubgen_output_dir "${CMAKE_CURRENT_BINARY_DIR}/stubs")
+  set(stubgen_file "${stubgen_output_dir}/${module_name}.pyi")
 
-  install(CODE ${stubgen_generation_code})
-
-  # sometimes, stubgen will only generate one file, and sometimes a whole folder. Try both.
-  install(FILES ${stubgen_file} DESTINATION ${stubgen_install_destination} OPTIONAL)
-  install(DIRECTORY ${stubgen_directory} DESTINATION ${stubgen_install_destination} OPTIONAL)
+  install(CODE "file(MAKE_DIRECTORY \"${stubgen_output_dir}\")
+    execute_process(COMMAND \"${Python3_EXECUTABLE}\" -m nanobind.stubgen
+      -i \"${stubgen_working_dir}\" -m \"${module_name}.${module_name}\"
+      -o \"${stubgen_file}\" COMMAND_ERROR_IS_FATAL ANY)")
+  install(FILES ${stubgen_file} DESTINATION ${ADDON_INSTALL_DIR_PYTHON}/${module_name})
 endmacro()
 
 message(STATUS "Install dir: ${CMAKE_INSTALL_PREFIX}")

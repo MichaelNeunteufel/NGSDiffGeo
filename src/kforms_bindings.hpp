@@ -3,12 +3,12 @@
 
 #include <python_ngstd.hpp>
 
-void ExportKForms(py::module m);
+void ExportKForms(py::module_ m);
 
 namespace ngfem
 {
     /// Register the concrete dense alternation node without exposing its type
-    void ExportAlternationBinding(py::module m);
+    void ExportAlternationBinding(py::module_ m);
 }
 
 #endif

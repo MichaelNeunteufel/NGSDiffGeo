@@ -537,6 +537,6 @@ namespace ngfem
 }
 
 #include <python_ngstd.hpp>
-void ExportTensorFields(py::module m);
+void ExportTensorFields(py::module_ m);
 
 #endif // NGSDIFFGEO_TENSOR_FIELDS_HPP

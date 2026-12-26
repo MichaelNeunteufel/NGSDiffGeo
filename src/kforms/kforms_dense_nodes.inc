@@ -883,14 +883,13 @@ static ngcore::RegisterClassForArchive<DoubleFormWedgeCoefficientFunction,
                                        CoefficientFunction>
     reg_double_form_wedge_cf;
 
-void ExportAlternationBinding(py::module m)
+void ExportAlternationBinding(py::module_ m)
 {
     py::class_<AlternationCoefficientFunction,
-               CoefficientFunction,
-               shared_ptr<AlternationCoefficientFunction>>(
+               CoefficientFunction>(
         m, "Alternation",
         "Unnormalized signed sum over all tensor-axis permutations.")
-        .def(py::init([](shared_ptr<CoefficientFunction> cf,
+        .def(py::new_([](shared_ptr<CoefficientFunction> cf,
                          int rank, int dim)
                       {
                      auto base = AlternationCF(cf, rank, dim);
@@ -903,9 +902,9 @@ void ExportAlternationBinding(py::module m)
                              "AlternationCoefficientFunction");
                      return casted; }),
              py::arg("cf"), py::arg("rank"), py::arg("dim"))
-        .def_property_readonly(
+        .def_prop_ro(
             "rank", &AlternationCoefficientFunction::Rank)
-        .def_property_readonly(
+        .def_prop_ro(
             "dim", &AlternationCoefficientFunction::DimSpace)
         .def(NGSPickle<AlternationCoefficientFunction>());
 }

@@ -19,6 +19,15 @@ namespace
         return ptr;
     }
 
+    std::shared_ptr<ngfem::CoefficientFunction> CompactFormTuple(
+        py::tuple components, int degree, int dim)
+    {
+        auto wrapper = py::module_::import_("ngsdiffgeo.wrappers");
+        return py::cast<std::shared_ptr<ngfem::CoefficientFunction>>(
+            wrapper.attr("_compact_coefficient_from_tuple")(
+                components, py::arg("k") = degree, py::arg("dim") = dim));
+    }
+
     int ParseDoubleFormSlot(const std::string &slot)
     {
         if (slot == "both" || slot == "all")
@@ -32,7 +41,7 @@ namespace
     }
 }
 
-void ExportKForms(py::module m)
+void ExportKForms(py::module_ m)
 {
     using namespace ngfem;
 
@@ -44,20 +53,19 @@ void ExportKForms(py::module m)
         const std::string message = std::string(old_name) +
                                     " is deprecated; use " + replacement;
         if (PyErr_WarnEx(PyExc_DeprecationWarning, message.c_str(), 2) < 0)
-            throw py::error_already_set();
+            throw py::python_error();
     };
 
     ExportAlternationBinding(m);
 
     py::class_<KFormCoefficientFunction,
-               TensorFieldCoefficientFunction,
-               shared_ptr<KFormCoefficientFunction>>(m, "KForm",
+               TensorFieldCoefficientFunction>(m, "KForm",
                                                      "Fully covariant rank-k wrapper.")
-        .def(py::init([](shared_ptr<CoefficientFunction> cf, int k, int dim)
+        .def(py::new_([](shared_ptr<CoefficientFunction> cf, int k, int dim)
                       { return KFormCF(cf, k, dim); }),
              py::arg("cf"), py::arg("k"), py::arg("dim"))
-        .def_property_readonly("degree", &KFormCoefficientFunction::Degree)
-        .def_property_readonly("dim_space", &KFormCoefficientFunction::DimensionOfSpace)
+        .def_prop_ro("degree", &KFormCoefficientFunction::Degree)
+        .def_prop_ro("dim_space", &KFormCoefficientFunction::DimensionOfSpace)
         .def("wedge", [](shared_ptr<KFormCoefficientFunction> a, shared_ptr<KFormCoefficientFunction> b)
              { return Wedge(a, b); }, py::arg("b"))
         .def("d", [](shared_ptr<KFormCoefficientFunction> a)
@@ -84,16 +92,15 @@ void ExportKForms(py::module m)
           }, py::arg("components"), py::arg("k"), py::arg("dim"));
 
     py::class_<DoubleFormCoefficientFunction,
-               TensorFieldCoefficientFunction,
-               shared_ptr<DoubleFormCoefficientFunction>>(m, "DoubleForm",
+               TensorFieldCoefficientFunction>(m, "DoubleForm",
                                                           "Covariant tensor with left/right form degrees. Construction does not alternate entries.")
-        .def(py::init([](shared_ptr<CoefficientFunction> cf, int p, int q, int dim)
+        .def(py::new_([](shared_ptr<CoefficientFunction> cf, int p, int q, int dim)
                       { return DoubleFormCF(cf, p, q, dim); }),
              py::arg("cf"), py::arg("p"), py::arg("q"), py::arg("dim"))
-        .def_property_readonly("degree_left", &DoubleFormCoefficientFunction::LeftDegree)
-        .def_property_readonly("degree_right", &DoubleFormCoefficientFunction::RightDegree)
-        .def_property_readonly("dim_space", &DoubleFormCoefficientFunction::DimensionOfSpace)
-        .def_property_readonly("is_zero", [](shared_ptr<DoubleFormCoefficientFunction> a)
+        .def_prop_ro("degree_left", &DoubleFormCoefficientFunction::LeftDegree)
+        .def_prop_ro("degree_right", &DoubleFormCoefficientFunction::RightDegree)
+        .def_prop_ro("dim_space", &DoubleFormCoefficientFunction::DimensionOfSpace)
+        .def_prop_ro("is_zero", [](shared_ptr<DoubleFormCoefficientFunction> a)
                                { return a->IsZeroCF(); })
         .def("wedge", [](shared_ptr<DoubleFormCoefficientFunction> a, shared_ptr<DoubleFormCoefficientFunction> b)
              { return Wedge(a, b); }, py::arg("b"))
@@ -101,17 +108,16 @@ void ExportKForms(py::module m)
              { return HodgeStar(a, *RequireBindingNonNull(M, "HodgeStar"), vb, ParseDoubleFormSlot(slot)); }, py::arg("M"), py::arg("vb") = VOL, py::arg("slot") = "both")
         .def("inv_star", [](shared_ptr<DoubleFormCoefficientFunction> a, shared_ptr<RiemannianManifold> M, VorB vb, const std::string &slot)
              { return InverseHodgeStar(a, *RequireBindingNonNull(M, "InverseHodgeStar"), vb, ParseDoubleFormSlot(slot)); }, py::arg("M"), py::arg("vb") = VOL, py::arg("slot") = "both")
-        .def_property_readonly("trans", [](shared_ptr<DoubleFormCoefficientFunction> a)
+        .def_prop_ro("trans", [](shared_ptr<DoubleFormCoefficientFunction> a)
                                { return SwapDoubleFormSlots(a); })
         .def(NGSPickle<DoubleFormCoefficientFunction>());
     ngcore::RegisterPyArchiveCaster<DoubleFormCoefficientFunction>();
 
     py::class_<ScalarFieldCoefficientFunction,
-               KFormCoefficientFunction,
-               shared_ptr<ScalarFieldCoefficientFunction>>(m, "ScalarField", "Scalar zero-form with optional ambient-dimension metadata.")
-        .def(py::init([](shared_ptr<CoefficientFunction> cf, int dim)
+               KFormCoefficientFunction>(m, "ScalarField", "Scalar zero-form with optional ambient-dimension metadata.")
+        .def(py::new_([](shared_ptr<CoefficientFunction> cf, int dim)
                       { return ScalarFieldCF(cf, dim); }),
-             py::arg("cf"), py::arg("dim"))
+             py::arg("cf"), py::arg("dim") = -1)
         .def_static("from_cf", [warn_deprecated](shared_ptr<CoefficientFunction> cf, int dim)
                     {
                         warn_deprecated("ScalarField.from_cf", "ScalarField(cf, dim=...)");
@@ -119,9 +125,15 @@ void ExportKForms(py::module m)
         .def(NGSPickle<ScalarFieldCoefficientFunction>());
 
     py::class_<OneFormCoefficientFunction,
-               KFormCoefficientFunction,
-               shared_ptr<OneFormCoefficientFunction>>(m, "OneForm", "Covariant one-form with ambient dimension inferred from its vector shape.")
-        .def(py::init([](shared_ptr<CoefficientFunction> cf)
+               KFormCoefficientFunction>(m, "OneForm", "Covariant one-form with ambient dimension inferred from its vector shape.")
+        .def(py::new_([](py::tuple components)
+                      {
+                          auto wrapper = py::module_::import_("ngsdiffgeo.wrappers");
+                          auto cf = py::cast<shared_ptr<CoefficientFunction>>(
+                              wrapper.attr("_one_form_tuple_coefficient")(components));
+                          return OneFormCF(cf);
+                      }), py::arg("cf"))
+        .def(py::new_([](shared_ptr<CoefficientFunction> cf)
                       { return OneFormCF(cf); }),
              py::arg("cf"))
         .def_static("from_cf", [warn_deprecated](shared_ptr<CoefficientFunction> cf)
@@ -131,9 +143,13 @@ void ExportKForms(py::module m)
         .def(NGSPickle<OneFormCoefficientFunction>());
 
     py::class_<TwoFormCoefficientFunction,
-               KFormCoefficientFunction,
-               shared_ptr<TwoFormCoefficientFunction>>(m, "TwoForm", "Rank-two form wrapper. Input alternation is not checked.")
-        .def(py::init([](shared_ptr<CoefficientFunction> cf, int dim)
+               KFormCoefficientFunction>(m, "TwoForm", "Rank-two form wrapper. Input alternation is not checked.")
+        .def(py::new_([](py::tuple components, int dim)
+                      {
+                          auto cf = CompactFormTuple(components, 2, dim);
+                          return TwoFormCF(cf, int(cf->Dimensions()[0]));
+                      }), py::arg("cf"), py::arg("dim") = -1)
+        .def(py::new_([](shared_ptr<CoefficientFunction> cf, int dim)
                       { return TwoFormCF(cf, dim); }),
              py::arg("cf"), py::arg("dim") = -1)
         .def_static("from_cf", [warn_deprecated](shared_ptr<CoefficientFunction> cf, int dim)
@@ -143,9 +159,13 @@ void ExportKForms(py::module m)
         .def(NGSPickle<TwoFormCoefficientFunction>());
 
     py::class_<ThreeFormCoefficientFunction,
-               KFormCoefficientFunction,
-               shared_ptr<ThreeFormCoefficientFunction>>(m, "ThreeForm", "Rank-three form wrapper. Input alternation is not checked.")
-        .def(py::init([](shared_ptr<CoefficientFunction> cf, int dim)
+               KFormCoefficientFunction>(m, "ThreeForm", "Rank-three form wrapper. Input alternation is not checked.")
+        .def(py::new_([](py::tuple components, int dim)
+                      {
+                          auto cf = CompactFormTuple(components, 3, dim);
+                          return ThreeFormCF(cf, int(cf->Dimensions()[0]));
+                      }), py::arg("cf"), py::arg("dim") = -1)
+        .def(py::new_([](shared_ptr<CoefficientFunction> cf, int dim)
                       { return ThreeFormCF(cf, dim); }),
              py::arg("cf"), py::arg("dim") = -1)
         .def_static("from_cf", [warn_deprecated](shared_ptr<CoefficientFunction> cf, int dim)
@@ -222,7 +242,7 @@ void ExportKForms(py::module m)
           { return ExteriorDerivative(a); }, py::arg("a"));
     m.def("LieDerivative", &LieDerivative,
           "Lie derivative of a OneForm along a VectorField in ambient dimension 1, 2, or 3.",
-          py::arg("form").none(false), py::arg("vector").none(false));
+          py::arg("form").lock(), py::arg("vector").lock());
     m.def("star", [](shared_ptr<KFormCoefficientFunction> a, shared_ptr<RiemannianManifold> M, VorB vb)
           { return RequireBindingNonNull(M, "Star")->Star(a, vb); }, py::arg("a"), py::arg("M"), py::arg("vb") = VOL);
     m.def("inv_star", [](shared_ptr<KFormCoefficientFunction> a, shared_ptr<RiemannianManifold> M, VorB vb)

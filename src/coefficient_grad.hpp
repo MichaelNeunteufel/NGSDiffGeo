@@ -52,6 +52,6 @@ namespace ngfem
     }
 }
 
-void ExportGradCF(py::module m);
+void ExportGradCF(py::module_ m);
 
 #endif // NGSDIFFGEO_COEFFICIENT_GRAD_HPP
