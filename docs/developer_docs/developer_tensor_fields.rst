@@ -119,6 +119,12 @@ through the virtual ``Rewrap`` hook. It also participates in NGSolve's
 replacement and transformation caches. Derived tensor types override only
 ``Rewrap`` when the base transformation behavior is sufficient.
 
+``Replace`` requires each transformed node to support reconstruction. In
+NGSolve 6.2.2608 the native node produced by a Python complex literal
+multiplying a coefficient, such as ``1j * p`` for a parameter ``p``, raises
+``Transform not overloaded`` when replacing ``p``. Use
+``ngsolve.CF(1j) * p`` when the expression must support replacement.
+
 Directional ``Diff`` also uses ``Rewrap``, except when the wrapper itself is the
 differentiation variable, in which case NGSolve's direction is returned
 directly.

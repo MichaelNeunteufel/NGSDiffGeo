@@ -20,3 +20,15 @@ if __name__ == "__main__":
     sys.modules[name] = module
     spec.loader.exec_module(module)
     main(["--module", name, "--output-file", output])
+    stub = Path(output)
+    text = stub.read_text(encoding="utf-8")
+    # Nanobind qualifies the enum annotation but emits an unqualified default.
+    text = text.replace(" = VorB.", " = ngsolve.comp.VorB.")
+    # Within this class, the factory method shadows the module-level form type.
+    before, start, remainder = text.partition("\nclass RiemannianManifold:\n")
+    if not start:
+        raise ValueError("Generated stub does not contain RiemannianManifold")
+    manifold, end, after = remainder.partition("\nclass ")
+    manifold = manifold.replace("a: KForm | None", "a: _KForm | None")
+    manifold = manifold.replace(" -> KForm:", " -> _KForm:")
+    stub.write_text(before + start + manifold + end + after + "\n_KForm = KForm\n", encoding="utf-8")
