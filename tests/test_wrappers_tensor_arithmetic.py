@@ -84,6 +84,32 @@ def test_scalar_arithmetic_preserves_tensor_metadata():
 
 
 @pytest.mark.parametrize("tensor_kind", ["vector", "rank-two"])
+@pytest.mark.parametrize("scalar_kind", ["matching", "unspecified", "raw"])
+def test_scalar_operations_accept_compatible_dimensions(
+    tensor_kind, scalar_kind, make_unit_square_mesh
+):
+    mesh = make_unit_square_mesh(maxh=0.8)
+    point = mesh(0.25, 0.4)
+    if tensor_kind == "vector":
+        tensor = dg.VectorField(CF((1, 2)))
+    else:
+        tensor = dg.TensorField(CF((1, 2, 3, 4), dims=(2, 2)), "10")
+    scalar = {
+        "matching": dg.ScalarField(CF(2), dim=2),
+        "unspecified": dg.ScalarField(CF(2)),
+        "raw": CF(2),
+    }[scalar_kind]
+
+    for result, scale in ((scalar * tensor, 2), (tensor * scalar, 2), (tensor / scalar, 0.5)):
+        assert type(result) is type(tensor)
+        assert tuple(result.dims) == tuple(tensor.dims)
+        assert result.covariant_indices == tensor.covariant_indices
+        assert tuple(result(point)) == pytest.approx(
+            tuple(scale * component for component in tensor(point))
+        )
+
+
+@pytest.mark.parametrize("tensor_kind", ["vector", "rank-two"])
 @pytest.mark.parametrize("scalar_on_left", [True, False], ids=["scalar-left", "scalar-right"])
 @pytest.mark.parametrize(
     "scalar_kind, value", [("constant", 0), ("parameter", 0), ("constant", 2)]

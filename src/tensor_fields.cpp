@@ -299,7 +299,13 @@ namespace ngfem
         auto term = SymbolicBilinearContractionCF(operands[0], db);
         result = result ? SymbolicSumCF(result, term) : term;
       }
-      return result ? result : ZeroCF(Dimensions());
+      if (!result)
+        return ZeroWithScalarType(Dimensions(), IsComplex());
+      // An SDK evaluator may simplify a zero to real while its operands
+      // still carry symbolic dependencies for subsequent differentiation.
+      if (IsComplex() && !result->IsComplex() && result->IsZeroCF())
+        return ScaleCoefficientCF(result, MakeConstantCoefficientFunction(Complex(1.0)));
+      return result;
     }
   };
 
