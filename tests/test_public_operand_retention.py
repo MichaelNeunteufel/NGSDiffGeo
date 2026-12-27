@@ -6,6 +6,7 @@ import ngsdiffgeo as dg
 import ngsolve as ng
 import numpy as np
 import pytest
+from netgen.libngpy._meshing import NgException
 
 unit = ng.CF((1, 0))
 area = ng.CF((0, 1, -1, 0), dims=(2, 2))
@@ -131,3 +132,51 @@ def test_contraction_preserves_rank_three_operand(kind, reverse, make_unit_cube_
     restored = pickle.loads(pickle.dumps((field, result)))
     for operand, expression in ((field, result), restored):
         check(operand, expression, direction, (1, 2), 2, point)
+
+@pytest.mark.parametrize("operation", ["Raise", "Lower"])
+@pytest.mark.parametrize("indices", [[], ()], ids=["list", "tuple"])
+@pytest.mark.parametrize("scale", [0, 2, 1j])
+@pytest.mark.parametrize(
+    "kind, expected_type, space_dim",
+    [
+        ("scalar", dg.ScalarField, 2),
+        ("unknown", dg.ScalarField, 0),
+        ("t0", dg.ScalarField, 0),
+        ("d00", dg.ScalarField, 2),
+        ("d00unknown", dg.ScalarField, 0),
+        ("vector", dg.VectorField, None),
+        ("tup", dg.VectorField, None),
+        ("one", dg.OneForm, 2),
+        ("t1", dg.OneForm, 2),
+        ("two", dg.TensorField, None),
+        ("dense", dg.TensorField, None),
+        ("t11", dg.TensorField, None),
+        ("d11", dg.TensorField, None),
+    ],
+)
+def test_empty_musical_indices_preserve_operand(
+    operation, indices, scale, kind, expected_type, space_dim, make_unit_square_mesh
+):
+    mesh = make_unit_square_mesh(maxh=0.6)
+    point = mesh(0.25, 0.41)
+    metric = ng.CF((2, 1, 1, 3), dims=(2, 2))
+    manifold = dg.RiemannianManifold(metric)
+    field, direction, component = operands(scale)[kind]
+    result = getattr(manifold, operation)(field, indices)
+    restored = pickle.loads(pickle.dumps((field, result)))
+
+    for operand, expression in ((field, result), restored):
+        assert type(expression) is expected_type
+        assert tuple(expression.dims) == tuple(field.dims)
+        assert expression.covariant_indices == field.covariant_indices
+        assert getattr(expression, "dim_space", None) == space_dim
+        check(operand, expression, direction, component, scale, point)
+
+
+@pytest.mark.parametrize("operation", ["Raise", "Lower"])
+def test_empty_musical_indices_still_validate_tensor_dimension(operation):
+    manifold = dg.RiemannianManifold(ng.Id(2))
+    field = dg.TensorField(ng.Id(3), "11")
+
+    with pytest.raises(NgException, match="tensor dimension does not match"):
+        getattr(manifold, operation)(field, [])

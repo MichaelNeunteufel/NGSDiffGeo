@@ -105,7 +105,9 @@ metric for the selected stratum. Their vector and one-form specializations are
 preserved. Rank-one and rank-two operations use reconstructible symbolic
 matrix-product nodes. Higher ranks use reconstructible einsum nodes.
 Multi-index overloads apply the same checked single-index operation in the
-supplied order.
+supplied order. With an empty list or tuple, both operations preserve the
+input as a differentiation and replacement target through the established
+result wrapper conversion.
 All metric-backed algebra selects the volume, boundary, or edge metric and its
 inverse through the same internal selector. New overloads should use that
 selector so validation and cached metric identity cannot drift between
