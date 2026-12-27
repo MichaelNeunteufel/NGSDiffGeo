@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import ngsdiffgeo as dg
-from ngsolve import CF, H1, InnerProduct, LinearForm, SymbolicLFI, x
+from ngsolve import CF, H1, InnerProduct, LinearForm, Parameter, SymbolicLFI, x
 
 from tests._doubleform_reference import (
     alternating_basis,
@@ -14,15 +14,7 @@ from tests._doubleform_reference import (
     doubleform_trace_components,
     metric_components,
 )
-
-
-def _compact_basis(dim, left, right):
-    form = dg.DoubleForm(CF(1), p=0, q=0, dim=dim)
-    for slot, axes in enumerate((left, right)):
-        for axis in axes:
-            covector = CF(tuple(int(i == axis) for i in range(dim)))
-            form = dg.Wedge(form, dg.DoubleForm(covector, p=1 - slot, q=slot, dim=dim))
-    return form
+from tests._kforms_support import compact_doubleform_basis
 
 
 _BASIS_CASES = [
@@ -51,10 +43,32 @@ def test_compact_trace_matches_first_slot_contraction(
     expected = doubleform_trace_components(
         values, np.linalg.inv(metric), len(left), len(right)
     )
-    result = manifold.Trace(_compact_basis(dim, left, right))
+    result = manifold.Trace(compact_doubleform_basis(dim, left, right))
     np.testing.assert_allclose(
         np.asarray(result(point)).reshape(-1), expected.reshape(-1), atol=1e-13
     )
+
+
+def test_compact_trace_diff_form_and_metric(make_unit_cube_mesh):
+    mesh = make_unit_cube_mesh(maxh=0.9)
+    point = mesh(0.21, 0.31, 0.41)
+    metric = metric_components(3)
+    direction = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]])
+    t = Parameter(0)
+    manifold = dg.RiemannianManifold(
+        coefficient_from_array(metric) + t * coefficient_from_array(direction)
+    )
+    form = (1 + t) * compact_doubleform_basis(3, (0, 1), (2,))
+    trace = manifold.Trace(form)
+    assert any("CompactDoubleTrace" in name for name in dg.CFStats(trace)["types"])
+    derivative = trace.Diff(t, CF(1))
+
+    # Trace of (dx wedge dy) tensor dz contracts the first index of each block.
+    inverse = np.linalg.inv(metric)
+    variation = inverse - inverse @ direction @ inverse
+    expected = (-variation[1, 2], variation[0, 2], 0)
+    assert tuple(derivative.dims) == (3,)
+    np.testing.assert_allclose(derivative(point), expected, atol=1e-13, rtol=0)
 
 
 @pytest.mark.parametrize(
@@ -79,7 +93,8 @@ def test_compact_trace_scalar_simd_and_compilation(
     expected = (1 + x) * coefficient_from_array(
         doubleform_trace_components(values, np.linalg.inv(metric), p, q)
     )
-    trace = manifold.Trace((1 + x) * _compact_basis(dim, left, right))
+    form = compact_doubleform_basis(dim, left, right)
+    trace = manifold.Trace((1 + x) * form)
     assert any("CompactDoubleTrace" in name for name in dg.CFStats(trace)["types"])
     space = H1(mesh, order=1)
     test = space.TestFunction()

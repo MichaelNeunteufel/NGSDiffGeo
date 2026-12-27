@@ -1,4 +1,6 @@
-from tests._kforms_support import BBND, CF, Cross, Einsum, Id, Norm, acos, dg, l2_error, l2_error_bbnd, l2_norm, pytest, specialcf, sqrt, x, y, z
+import numpy as np
+
+from tests._kforms_support import BBND, CF, Cross, Einsum, Id, Norm, acos, compact_doubleform_basis, dg, l2_error, l2_error_bbnd, l2_norm, pytest, specialcf, sqrt, x, y, z
 
 
 def test_doubleform_inner_product_factorizes(make_unit_square_mesh, rm_euclidean_2d):
@@ -412,6 +414,29 @@ def test_inner_product_forms_scaling_doubleforms(make_unit_square_mesh, rm_eucli
     ip_forms = rm.InnerProduct(df1, df2, forms=True)
 
     assert l2_error(ip_forms, 0.25 * ip, mesh) == pytest.approx(0)
+
+
+@pytest.mark.parametrize(("p", "q"), [(1, 2), (2, 1)])
+def test_compact_doubleform_inner_product_unequal_degrees_3d(p, q, make_unit_cube_mesh):
+    mesh = make_unit_cube_mesh(maxh=0.9)
+    point = mesh(0.21, 0.31, 0.41)
+    metric = np.array([[2.0, 0.5, -0.6], [0.5, 3.0, 0.3], [-0.6, 0.3, 4.0]])
+    manifold = dg.RiemannianManifold(CF(tuple(metric.flat), dims=metric.shape))
+
+    a, b = 1 + 2j, 3 + 4j
+    left = a * compact_doubleform_basis(3, range(p), range(q))
+    right = b * compact_doubleform_basis(3, range(p), range(3 - q, 3))
+    pairing = manifold.InnerProduct(left, right, forms=True)
+    assert any(
+        "CompactDoubleFormInnerProduct" in name for name in dg.CFStats(pairing)["types"]
+    )
+
+    # Ordered wedge bases already include the form normalization.
+    inverse = np.linalg.inv(metric)
+    left_minor = np.linalg.det(inverse[:p, :p])
+    right_minor = np.linalg.det(inverse[:q, -q:])
+    expected = a * b.conjugate() * left_minor * right_minor
+    assert pairing(point) == pytest.approx(expected, rel=0, abs=1e-13)
 
 
 def test_compact_metric_inner_products_keep_compact_consumers(
