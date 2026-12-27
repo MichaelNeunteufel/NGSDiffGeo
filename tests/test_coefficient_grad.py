@@ -796,9 +796,7 @@ def test_boundary_hessian_preserves_derivative_and_value_axes(
         assert _l2_error(hessian, expected, mesh, **layout) < 2e-7 * expected_norm
 
 
-@pytest.mark.parametrize("dim", [2, 3])
-@pytest.mark.parametrize("factor", [1.0, 1 + 2j], ids=["real", "complex"])
-def test_nested_surface_gradient_retains_projection(dim, factor):
+def _parabolic_boundary(dim):
     domain = unit_square if dim == 2 else unit_cube
     mesh = Mesh(domain.GenerateMesh(maxh=0.65))
     displacement = GridFunction(VectorH1(mesh, order=2))
@@ -806,7 +804,13 @@ def test_nested_surface_gradient_retains_projection(dim, factor):
     mesh.SetDeformation(displacement)
     bottom = mesh.Boundaries("bottom")
     assert Integrate(CF(1), mesh, definedon=bottom) > 1
+    return mesh, bottom
 
+
+@pytest.mark.parametrize("dim", [2, 3])
+@pytest.mark.parametrize("factor", [1.0, 1 + 2j], ids=["real", "complex"])
+def test_nested_surface_gradient_retains_projection(dim, factor):
+    mesh, bottom = _parabolic_boundary(dim)
     field = dg.ScalarField(2 * x, dim=dim)
     first = dg.GradCF(field, dim, surface=True)
     nested = dg.GradCF(first, dim, surface=True)
@@ -834,6 +838,30 @@ def test_nested_surface_gradient_retains_projection(dim, factor):
     check(restored, expected)
     check(restored.Replace({target: -direction}), -expected)
     check(restored.Diff(target, -direction), -expected)
+
+
+def test_nested_surface_gradient_preserves_one_form_value_axis():
+    mesh, bottom = _parabolic_boundary(2)
+    form = dg.OneForm(CF((2 * x, -x)))
+    first = dg.GradCF(form, 2, surface=True)
+    nested = dg.GradCF(first, 2, surface=True)
+    direction = CF((x, x**2))
+
+    # For each component f, Hess_S(f) = (f'' - x*f'/s) t ⊗ t / s**2.
+    s = 1 + x**2
+    tangent = CF((1, x))
+    weights = (-x / s**3, 2 / s**3)
+    expected = CF(
+        tuple(tangent[i] * tangent[j] * weight
+              for i in range(2) for j in range(2) for weight in weights),
+        dims=(2, 2, 2),
+    )
+    for result in (nested.Diff(form, direction), nested.Replace({form: direction})):
+        assert tuple(result.dims) == (2, 2, 2)
+        for value in (result, result.Compile(realcompile=False)):
+            error = value - expected
+            squared = Integrate(InnerProduct(error, error), mesh, definedon=bottom)
+            assert abs(squared) < 1e-12
 
 
 def test_boundary_tensor_hessian_retains_symbolic_operand():
