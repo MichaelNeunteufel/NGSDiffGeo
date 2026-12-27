@@ -93,13 +93,18 @@ def test_compact_trace_scalar_simd_and_compilation(
         monkeypatch.setenv("CCACHE_DISABLE", "1")
         value = trace.Compile(realcompile=True, wait=True, maxderiv=0)
 
-    for simd in (False, True):
+    error = value - expected
+
+    def assembled_residual(weight, simd):
         residual = LinearForm(space)
-        integrator = SymbolicLFI(
-            InnerProduct(value - expected, weights) * test,
-            simd_evaluate=simd,
-        )
+        integrator = SymbolicLFI(weight * test, simd_evaluate=simd)
         residual += integrator
         residual.Assemble()
         assert integrator.simd_evaluate is simd
-        assert np.linalg.norm(residual.vec.FV().NumPy()) < 1e-12
+        return np.linalg.norm(residual.vec.FV().NumPy())
+
+    for simd in (False, True):
+        assert assembled_residual(InnerProduct(error, weights), simd) < 1e-12
+        # A weighted sum can hide cancellation between incorrect components.
+        for index in np.ndindex(tuple(expected.dims)):
+            assert assembled_residual(error[index], simd) < 1e-12, index

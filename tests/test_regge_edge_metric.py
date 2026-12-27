@@ -60,10 +60,12 @@ def test_regge_intrinsic_edge_algebra_on_true_edge(edge_geometry):
     mesh, region, metric, _ = edge_geometry
     manifold = dg.RiemannianManifold(metric)
     one_form = dg.OneForm(ng.CF((2, 3, 5)))
+    covariant_tensor = dg.TensorField(ng.Id(3), "11")
     inverse = ng.CF((1 / 3, 0, 0, 0, 0, 0, 0, 0, 0), dims=(3, 3))
     checks = (
         (manifold.G_E_inv, inverse),
         (manifold.Raise(one_form, vb=ng.BBND), ng.CF((2 / 3, 0, 0))),
+        (manifold.Trace(covariant_tensor, vb=ng.BBND), ng.CF(1 / 3)),
         (manifold.InnerProduct(one_form, one_form, vb=ng.BBND), ng.CF(4 / 3)),
         (manifold.VolumeForm(ng.BBND), ng.CF(3**0.5)),
     )

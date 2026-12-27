@@ -13,6 +13,14 @@ def _basis_tensor(rank, dim, entry, value=1):
     return ng.CF(tuple(components.flat), dims=components.shape)
 
 
+def _assert_constant_on_triangle_rule(coefficient, expected, mesh):
+    # A mapped rule exercises the compiled evaluator behind the point interface.
+    points = mesh.MapToAllElements(ng.IntegrationRule(ng.ET.TRIG, 1), ng.VOL)
+    assert len(points) > 0
+    reference = np.full((len(points), 1), expected)
+    np.testing.assert_allclose(coefficient(points), reference, atol=1e-12, rtol=1e-12)
+
+
 @pytest.mark.native_jit
 @pytest.mark.parametrize("mask, expected_factor", [("00", 0.5), ("11", -0.5 / 5.75)])
 def test_native_complex_trace(mask, expected_factor, make_unit_square_mesh):
@@ -21,7 +29,9 @@ def test_native_complex_trace(mask, expected_factor, make_unit_square_mesh):
     manifold = dg.RiemannianManifold(metric)
     field = dg.TensorField(_basis_tensor(2, 2, (0, 1), 2 + 3j), mask)
     trace = manifold.Trace(field).Compile(realcompile=True, wait=True, maxderiv=0)
-    assert trace(mesh(0.3, 0.4)) == pytest.approx(expected_factor * (2 + 3j))
+    expected = expected_factor * (2 + 3j)
+    assert trace(mesh(0.3, 0.4)) == pytest.approx(expected)
+    _assert_constant_on_triangle_rule(trace, expected, mesh)
 
 
 @pytest.mark.parametrize("mask", ["00", "11"])
@@ -83,8 +93,10 @@ def test_hermitian_tensor_pairing_at_each_rank(rank, make_unit_cube_mesh):
 
 
 @pytest.mark.parametrize("double_form", [False, True], ids=["ordinary", "double"])
-@pytest.mark.native_jit
-def test_complex_form_pairing_normalization_and_representation(double_form, make_unit_square_mesh):
+@pytest.mark.parametrize("mode", ["python", pytest.param("native", marks=pytest.mark.native_jit)])
+def test_complex_form_pairing_normalization_and_representation(
+    double_form, mode, make_unit_square_mesh
+):
     mesh = make_unit_square_mesh(maxh=0.7)
     metric = np.array([[2.0, 0.5], [0.5, 3.0]])
     manifold = dg.RiemannianManifold(ng.CF(tuple(metric.flat), dims=(2, 2)))
@@ -111,22 +123,26 @@ def test_complex_form_pairing_normalization_and_representation(double_form, make
 
     expected = phase_left * phase_right.conjugate() * metric_factor
     compact_left, compact_right = phase_left * unit, phase_right * unit
-    for left, right in (
-        (compact_left, compact_right),
-        (dense(phase_left), dense(phase_right)),
-        (dense(phase_left), compact_right),
-        (compact_left, dense(phase_right)),
-    ):
-        normalized = manifold.InnerProduct(left, right, forms=True)
-        full = manifold.InnerProduct(left, right)
-        assert normalized(point) == pytest.approx(expected)
-        assert full(point) == pytest.approx(degree_factor * expected)
-        assert normalized.Diff(right, dense(2j))(point) == pytest.approx(
-            phase_left * (-2j) * metric_factor
-        )
-
     compact_pairing = manifold.InnerProduct(compact_left, compact_right, forms=True)
-    assert compact_pairing.Compile(realcompile=True, wait=True, maxderiv=0)(point) == pytest.approx(expected)
+    if mode == "native":
+        compiled = compact_pairing.Compile(realcompile=True, wait=True, maxderiv=0)
+        assert compiled(point) == pytest.approx(expected)
+        _assert_constant_on_triangle_rule(compiled, expected, mesh)
+    else:
+        for left, right in (
+            (compact_left, compact_right),
+            (dense(phase_left), dense(phase_right)),
+            (dense(phase_left), compact_right),
+            (compact_left, dense(phase_right)),
+        ):
+            normalized = manifold.InnerProduct(left, right, forms=True)
+            full = manifold.InnerProduct(left, right)
+            assert normalized(point) == pytest.approx(expected)
+            assert full(point) == pytest.approx(degree_factor * expected)
+            assert normalized.Diff(right, dense(2j))(point) == pytest.approx(
+                phase_left * (-2j) * metric_factor
+            )
+
     assert compact_pairing.Replace({compact_right: dense(2j)})(point) == pytest.approx(
         phase_left * (-2j) * metric_factor
     )
