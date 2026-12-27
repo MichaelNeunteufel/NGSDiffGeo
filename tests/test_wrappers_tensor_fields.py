@@ -498,46 +498,46 @@ def test_complex_scalar_tensorfield_evaluates_like_wrapped_coefficient():
         assert tensor(point) == pytest.approx(tensor.coef(point))
 
 
-@pytest.mark.native_jit
+@pytest.mark.parametrize("mode", ["graph", pytest.param("native", marks=pytest.mark.native_jit)])
 @pytest.mark.parametrize("scale", [1, 1 + 2j])
-def test_tensorfield_compile_preserves_values(scale, monkeypatch):
-    monkeypatch.setenv("CCACHE_DISABLE", "1")
+def test_tensorfield_compile_preserves_values(scale, mode, monkeypatch):
+    if mode == "native":
+        monkeypatch.setenv("CCACHE_DISABLE", "1")
     mesh = Mesh(unit_square.GenerateMesh(maxh=0.4))
     tensor = dg.TensorField(
         scale * CF((x, y, x + y, x - y), dims=(2, 2)),
         "11",
     )
 
-    for realcompile in (False, True):
-        compiled = tensor.Compile(
-            realcompile=realcompile,
-            maxderiv=2,
-            wait=True,
-        )
-        assert tuple(compiled.dims) == tuple(tensor.dims)
-        assert compiled.is_complex is tensor.is_complex
-        assert abs(l2_inner(compiled, tensor.coef, mesh)) < 1e-12
+    compiled = tensor.Compile(
+        realcompile=(mode == "native"),
+        maxderiv=2,
+        wait=True,
+    )
+    assert tuple(compiled.dims) == tuple(tensor.dims)
+    assert compiled.is_complex is tensor.is_complex
+    assert abs(l2_inner(compiled, tensor.coef, mesh)) < 1e-12
 
 
-@pytest.mark.native_jit
+@pytest.mark.parametrize("mode", ["graph", pytest.param("native", marks=pytest.mark.native_jit)])
 def test_derived_tensorfield_compile_preserves_values(
+    mode,
     make_unit_square_mesh,
     monkeypatch,
 ):
-    monkeypatch.setenv("CCACHE_DISABLE", "1")
+    if mode == "native":
+        monkeypatch.setenv("CCACHE_DISABLE", "1")
     mesh = make_unit_square_mesh(maxh=0.4)
 
     for original, _, _ in _tensor_field_hierarchy():
-        for realcompile in (False, True):
-            compiled = original.Compile(
-                realcompile=realcompile,
-                maxderiv=0,
-                wait=True,
-            )
-
-            assert tuple(compiled.dims) == tuple(original.dims)
-            assert compiled.is_complex is original.is_complex
-            assert abs(l2_inner(compiled, original.coef, mesh)) < 1e-12
+        compiled = original.Compile(
+            realcompile=(mode == "native"),
+            maxderiv=0,
+            wait=True,
+        )
+        assert tuple(compiled.dims) == tuple(original.dims)
+        assert compiled.is_complex is original.is_complex
+        assert abs(l2_inner(compiled, original.coef, mesh)) < 1e-12
 
 
 def test_typed_zeros_preserved():

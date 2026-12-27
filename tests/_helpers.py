@@ -19,6 +19,7 @@ def l2_norm(a, mesh, *, vb=None, bonus_intorder=None):
 
 
 def l2_error_bnd(a, b, mesh, *, bonus_intorder=None):
+    """L² error on volume-element facets, with an element-side trace."""
     dx_kwargs = {"element_boundary": True}
     if bonus_intorder is not None:
         dx_kwargs["bonus_intorder"] = bonus_intorder
@@ -26,6 +27,7 @@ def l2_error_bnd(a, b, mesh, *, bonus_intorder=None):
 
 
 def l2_norm_bnd(a, mesh, *, bonus_intorder=None):
+    """L² norm on volume-element facets, with an element-side trace."""
     dx_kwargs = {"element_boundary": True}
     if bonus_intorder is not None:
         dx_kwargs["bonus_intorder"] = bonus_intorder
@@ -33,6 +35,7 @@ def l2_norm_bnd(a, mesh, *, bonus_intorder=None):
 
 
 def l2_error_bbnd(a, b, mesh, *, bonus_intorder=None):
+    """L² error on element codimension-two entities, with element context."""
     dx_kwargs = {"element_vb": BBND}
     if bonus_intorder is not None:
         dx_kwargs["bonus_intorder"] = bonus_intorder
@@ -40,6 +43,7 @@ def l2_error_bbnd(a, b, mesh, *, bonus_intorder=None):
 
 
 def l2_inner(a, b, mesh, *, bonus_intorder=None):
+    """Compatibility name for the L² error of two coefficient functions."""
     return l2_error(a, b, mesh, bonus_intorder=bonus_intorder)
 
 

@@ -10,7 +10,7 @@ import pytest
 
 import ngsdiffgeo as dg
 from ngsdiffgeo import ngsdiffgeo as cpp
-from ngsolve import BBND, BND, VOL, CF, Id, Norm, OuterProduct, x, y
+from ngsolve import BBND, BND, ET, VOL, CF, Id, IntegrationRule, Norm, OuterProduct, x, y
 
 from tests._helpers import assert_l2_close
 
@@ -132,38 +132,65 @@ def test_scalar_double_wedge_jacobian_keeps_operand_identity(make_unit_square_me
     assert_l2_close(wedge.Diff(b), a, mesh, tol=1e-12)
 
 
-@pytest.mark.native_jit
-@pytest.mark.parametrize("rank,n", [(0, 2), (1, 1), (2, 2), (3, 3), (4, 4)])
+@pytest.mark.parametrize("mode", ["python", pytest.param("native", marks=pytest.mark.native_jit)])
+@pytest.mark.parametrize(
+    "rank,n,signal",
+    [
+        (0, 2, False), (1, 1, False), (2, 2, False), (3, 3, False), (4, 4, False),
+        (3, 3, True), (4, 4, True),
+    ],
+)
 @pytest.mark.parametrize("scale", [1, 1 + 2j])
 def test_alternation_components_compilation_and_pickle(
-    rank, n, scale, make_unit_square_mesh, monkeypatch
+    rank, n, signal, scale, mode, make_unit_square_mesh, monkeypatch
 ):
-    monkeypatch.setenv("CCACHE_DISABLE", "1")
     mesh = make_unit_square_mesh(maxh=0.7)
     point = mesh(0.2, 0.3)
-    raw_values = np.arange(1, n**rank + 1).reshape((n,) * rank)
+    shape = (n,) * rank
+    indices = list(itertools.product(range(n), repeat=rank))
+    if signal:
+        # A single basis coefficient alternates to the determinant of
+        # the corresponding rows of the identity, with no factorial divisor.
+        raw_values = np.zeros(shape, dtype=int)
+        raw_values[tuple(range(rank))] = 1
+        identity = np.eye(n)
+        expected = [scale * round(np.linalg.det(identity[list(i)])) for i in indices]
+    else:
+        raw_values = np.arange(1, n**rank + 1).reshape(shape)
+        expected = [
+            sum(
+                _sign(perm) * raw_values[tuple(i[j] for j in perm)] * scale
+                for perm in itertools.permutations(range(rank))
+            )
+            for i in indices
+        ]
+        if rank >= 3:
+            assert not np.any(expected)
+
     raw = CF(scale) if rank == 0 else CF(
-        tuple(scale * int(v) for v in raw_values.flat), dims=(n,) * rank
+        tuple(scale * int(v) for v in raw_values.flat), dims=shape
     )
     alternation = cpp.Alternation(raw, rank, n)
-    expected = [
-        sum(
-            _sign(perm) * raw_values[tuple(indices[i] for i in perm)] * scale
-            for perm in itertools.permutations(range(rank))
+    if mode == "native":
+        monkeypatch.setenv("CCACHE_DISABLE", "1")
+        candidates = (alternation.Compile(realcompile=True, maxderiv=0, wait=True),)
+    else:
+        candidates = (
+            alternation,
+            pickle.loads(pickle.dumps(alternation)),
+            alternation.Compile(realcompile=False, maxderiv=0),
         )
-        for indices in itertools.product(range(n), repeat=rank)
-    ]
-    for result in (
-        alternation,
-        pickle.loads(pickle.dumps(alternation)),
-        alternation.Compile(realcompile=False, maxderiv=0),
-        alternation.Compile(realcompile=True, maxderiv=0, wait=True),
-    ):
-        assert tuple(result.dims) == (n,) * rank
-        assert result.is_complex == alternation.is_complex
+    # Compiled single-point evaluation delegates to the original coefficient.
+    points = mesh.MapToAllElements(IntegrationRule(ET.TRIG, 1), VOL)
+    assert len(points) > 0
+    reference = np.broadcast_to(expected, (len(points), len(expected)))
+    for result in candidates:
+        assert tuple(result.dims) == shape
+        assert result.is_complex == isinstance(scale, complex)
         np.testing.assert_allclose(
-            np.asarray(result(point)).reshape(-1), expected, atol=1e-12
+            np.asarray(result(point)).reshape(-1), expected, atol=1e-12, rtol=0
         )
+        np.testing.assert_allclose(result(points), reference, atol=1e-12, rtol=0)
 
 
 @pytest.mark.parametrize("kind", ["alternation", "block", "wedge"])
@@ -269,13 +296,12 @@ def test_double_wedge_matches_independent_block_formulas(
     )
 
 
-@pytest.mark.native_jit
+@pytest.mark.parametrize("mode", ["python", pytest.param("native", marks=pytest.mark.native_jit)])
 @pytest.mark.parametrize("kind", ["block_left", "block_right", "wedge", "scalar_wedge"])
 @pytest.mark.parametrize("scale", [1, 1 + 2j])
 def test_block_and_wedge_compilation_and_pickle(
-    kind, scale, make_unit_square_mesh, monkeypatch
+    kind, scale, mode, make_unit_square_mesh, monkeypatch
 ):
-    monkeypatch.setenv("CCACHE_DISABLE", "1")
     mesh = make_unit_square_mesh(maxh=0.7)
     matrix = scale * CF((x, y, 2 * y, 3 * x), dims=(2, 2))
     form = cpp.DoubleForm(matrix, 1, 1, 2)
@@ -302,10 +328,14 @@ def test_block_and_wedge_compilation_and_pickle(
         )
         expected = scale * x * y
 
-    for candidate in (
-        result, pickle.loads(pickle.dumps(result)),
-        result.Compile(realcompile=False, maxderiv=0),
-        result.Compile(realcompile=True, maxderiv=0, wait=True),
-    ):
+    if mode == "native":
+        monkeypatch.setenv("CCACHE_DISABLE", "1")
+        candidates = (result.Compile(realcompile=True, maxderiv=0, wait=True),)
+    else:
+        candidates = (
+            result, pickle.loads(pickle.dumps(result)),
+            result.Compile(realcompile=False, maxderiv=0),
+        )
+    for candidate in candidates:
         assert tuple(candidate.dims) == tuple(expected.dims)
         assert_l2_close(Norm(candidate - expected), CF(0), mesh, tol=1e-10)

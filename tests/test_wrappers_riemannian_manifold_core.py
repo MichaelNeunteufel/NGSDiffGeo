@@ -638,7 +638,7 @@ def test_metric_inverse_derivative_2d(interpolate):
 
 @pytest.mark.parametrize("interpolate", [True, False])
 def test_metric_inverse_derivative_3d(interpolate):
-    mesh = Mesh(unit_cube.GenerateMesh(maxh=0.3))
+    mesh = Mesh(unit_cube.GenerateMesh(maxh=0.6))
     cf_metric = dg.TestMetric(dim=3, order=4)  # WarpedProduct
 
     if interpolate:

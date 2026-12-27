@@ -28,6 +28,8 @@ from ngsolve import (
     Id,
 )
 
+from tests._helpers import assert_l2_close
+
 order = 6
 addorder = 6
 
@@ -51,11 +53,8 @@ def cov_der_v(X, mesh, gfgamma, contra=True):
         return (Grad(Xgf) - christoffel2 * X).trans
 
 
-def cov_der_t(A, mesh, gfgamma, contra=(True, True)):
-    chr2 = gfgamma.Operator("christoffel2")
-    Xgf = GridFunction(MatrixValued(L2(mesh, order=order + addorder)))
-    Xgf.Set(A)
-    term = fem.Einsum("ijk->kij", Grad(Xgf))
+def cov_der_t(A, derivative, chr2, contra):
+    term = derivative
     for i, con in enumerate(contra):
         str_con = "ila,jk->ijk"
         str_cov = "ial,jk->ijk"
@@ -86,7 +85,8 @@ def test_cov_der_scalar():
 
     term1 = cov_der_s(f, mesh, gf_metric, cov=True)
     term2 = mf.CovDerivative(sf)
-    assert Integrate(term1, mesh) == pytest.approx(Integrate(term2, mesh))
+    assert_l2_close(term2, CF((2 * x * y - 0.1 * y, x**2 - 0.1 * x)), mesh, tol=1e-12)
+    assert_l2_close(term2, term1, mesh, tol=1e-12)
 
     return
 
@@ -126,19 +126,24 @@ def test_cov_der_matrix():
     Amix1 = dg.TensorField(A, "10")
     Amix2 = dg.TensorField(A, "01")
 
-    term1 = cov_der_t(A, mesh, gf_metric, contra=(True, True))
+    reference_field = GridFunction(MatrixValued(L2(mesh, order=order + addorder)))
+    reference_field.Set(A)
+    derivative = fem.Einsum("ijk->kij", Grad(reference_field))
+    chr2 = gf_metric.Operator("christoffel2")
+
+    term1 = cov_der_t(A, derivative, chr2, contra=(True, True))
     term2 = mf.CovDerivative(Acon)
     assert sqrt(Integrate(InnerProduct(term1 - term2, term1 - term2), mesh)) < 5e-7
 
-    term1 = cov_der_t(A, mesh, gf_metric, contra=(False, False))
+    term1 = cov_der_t(A, derivative, chr2, contra=(False, False))
     term2 = mf.CovDerivative(Acov)
     assert sqrt(Integrate(InnerProduct(term1 - term2, term1 - term2), mesh)) < 5e-7
 
-    term1 = cov_der_t(A, mesh, gf_metric, contra=(False, True))
+    term1 = cov_der_t(A, derivative, chr2, contra=(False, True))
     term2 = mf.CovDerivative(Amix1)
     assert sqrt(Integrate(InnerProduct(term1 - term2, term1 - term2), mesh)) < 5e-7
 
-    term1 = cov_der_t(A, mesh, gf_metric, contra=(True, False))
+    term1 = cov_der_t(A, derivative, chr2, contra=(True, False))
     term2 = mf.CovDerivative(Amix2)
     assert sqrt(Integrate(InnerProduct(term1 - term2, term1 - term2), mesh)) < 5e-7
 

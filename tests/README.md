@@ -20,6 +20,11 @@
 
 - Prefer `l2_error`, `l2_norm`, `assert_l2_close`, and `assert_l2_zero` from `_helpers.py`.
 - Only inline `Integrate(...)` expressions when the integral itself is the behavior under test.
+- The `_bnd` and `_bbnd` helpers integrate with
+  `dx(element_boundary=True)` and `dx(element_vb=BBND)`, respectively.
+  Use `ds` for true boundary facets and `definedon=mesh.BBoundaries(...)`
+  for marked geometric edges in 3D or vertices in 2D. An operator's
+  `vb` selects its stratum. The integration rule supplies the evaluation context.
 
 ## Running Tests
 
@@ -31,8 +36,9 @@ integration or assembly cases.
 python -m pytest -q tests -m 'not native_jit and not benchmark_smoke and not slow_integration'
 ```
 
-Tests marked `native_jit` may also compare native compilation with graph
-compilation or direct evaluation. Use
+Apply `native_jit` to native compilation and checks that use its result.
+For mixed families, keep direct, graph, Pickle, Diff, and Replace checks
+in the faster selection where they can run independently. Use
 `-m 'native_jit or benchmark_smoke or slow_integration'` to run the cases
 omitted above.
 
