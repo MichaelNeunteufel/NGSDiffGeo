@@ -703,12 +703,14 @@ def test_covdiv_dispatches_concrete_00_to_formal_zero():
     assert out.degree_right == 0
 
 
-def test_contraction_dispatches_concrete_scalar_to_formal_zero():
+@pytest.mark.parametrize("vector_first", [False, True])
+def test_contraction_dispatches_concrete_scalar_to_formal_zero(vector_first):
     dim = 2
     rm = dg.RiemannianManifold(Id(dim))
     f = dg.ScalarField(x + y, dim=dim)
 
-    out = rm.Contraction(f, rm.normal, slot=0)
+    args = (rm.normal, f) if vector_first else (f, rm.normal)
+    out = rm.Contraction(*args, slot=0)
 
     assert isinstance(out, dg.FormalZeroKForm)
     assert out.degree == -1

@@ -1,5 +1,6 @@
 import ngsdiffgeo as dg
 import pytest
+from netgen.libngpy._meshing import NgException
 from netgen.occ import unit_square, unit_cube
 from ngsolve import (
     BND,
@@ -393,6 +394,16 @@ def test_cross_volume_tensor(
         assert actual(point) == pytest.approx(
             tuple(sign * component for component in expected), abs=1e-12
         )
+
+
+@pytest.mark.parametrize("dim, expected", [(2, "1"), (3, "10")])
+def test_covcurl_tensor_variance(dim, expected):
+    manifold = dg.RiemannianManifold(Id(dim))
+    curl = manifold.CovCurl(dg.TensorField(Id(dim), "11"))
+    assert curl.covariant_indices == expected
+
+    with pytest.raises(NgException, match="CovCurl: only available.*covariant indices 10"):
+        manifold.CovCurl(dg.TensorField(Id(dim), "10"))
 
 
 def test_covcurl_one_form_2d_euclidean(make_unit_square_mesh):

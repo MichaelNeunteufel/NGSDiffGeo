@@ -439,6 +439,26 @@ def test_compact_doubleform_inner_product_unequal_degrees_3d(p, q, make_unit_cub
     assert pairing(point) == pytest.approx(expected, rel=0, abs=1e-13)
 
 
+def test_compact_two_form_inner_product_second_metric_derivative(make_unit_cube_mesh):
+    from ngsolve import Parameter
+
+    mesh = make_unit_cube_mesh(maxh=0.9)
+    point = mesh(0.21, 0.31, 0.41)
+    t = Parameter(1.0)
+    metric = CF((2, t, 0, t, 1, 0, 0, 0, 1), dims=(3, 3))
+    manifold = dg.RiemannianManifold(metric)
+    alpha = dg.KForm.from_independent((1, 0, 0), k=2, dim=3)
+    pairing = manifold.InnerProduct(alpha, alpha, forms=True)
+    assert any("CompactKFormInnerProduct" in name for name in dg.CFStats(pairing)["types"])
+
+    # The squared norm of dx ^ dy is the leading inverse minor 1/(2 - t**2).
+    first = pairing.Diff(t, CF(1))
+    second = first.Diff(t, CF(1))
+    assert pairing(point) == pytest.approx(1, abs=1e-12)
+    assert first(point) == pytest.approx(2, abs=1e-12)
+    assert second(point) == pytest.approx(10, abs=1e-12)
+
+
 def test_compact_metric_inner_products_keep_compact_consumers(
     make_unit_square_mesh,
 ):

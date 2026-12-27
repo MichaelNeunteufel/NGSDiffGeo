@@ -410,6 +410,28 @@ def test_mixed_hessian_formal_adjoint_with_vanishing_boundary_data(
     assert abs(Integrate((left - right) * dx(bonus_intorder=14), mesh)) < 1e-8
 
 
+def test_mixed_hessian_green_identity_with_boundary_term(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    manifold = dg.RiemannianManifold(Id(2))
+    phi = dg.ScalarField(x**2 * y, dim=2)
+    psi = dg.DoubleForm(CF((0, x * y, 0, 0), dims=(2, 2)), p=1, q=1, dim=2)
+    left = manifold.InnerProduct(manifold.MixedCovHessian(phi), psi, forms=True)
+    right = manifold.InnerProduct(
+        dg.DoubleForm(phi, p=0, q=0, dim=2),
+        manifold.MixedCovHessianAdjoint(psi),
+        forms=True,
+    )
+
+    # Only A_xy contributes. Integrating first in x, then in y gives
+    # [u_y A_xy] on the right edge minus [u (A_xy)_x] on the top edge.
+    boundary = 1 / 2 - 1 / 3
+    lhs = Integrate(left * dx(bonus_intorder=4), mesh)
+    rhs = Integrate(right * dx(bonus_intorder=4), mesh)
+    assert lhs == pytest.approx(1 / 3, abs=1e-7)
+    assert rhs == pytest.approx(1 / 6, abs=1e-7)
+    assert lhs - rhs == pytest.approx(boundary, abs=1e-7)
+
+
 @pytest.mark.parametrize(
     "adjoint, degree",
     [(False, 0), (False, 1), (True, 1), (True, 2)],
