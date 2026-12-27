@@ -186,6 +186,14 @@ are projected into the boundary tangent space. The remaining projection uses
 native matrix multiplication, with reshapes and matrix transposes preserving
 every value-component axis and both derivative slots.
 
+For a proxy-free ``ScalarField``, two successive calls to
+``GradCF(..., surface=True)`` retain both tangential projections when
+``Diff`` or ``Replace`` supplies a plain coefficient for the field.
+On a curved boundary this differs from differentiating the components
+of a raw vector of first derivatives, which projects only the new slot.
+Use ``HesseCF(f, dim, boundary=True)`` to request both projections
+explicitly for a plain scalar coefficient.
+
 Proxy axis normalization also uses reshapes and a native matrix transpose to
 exchange the component and derivative axis groups, preserving the order within
 each group. Use ``TransposeCF`` for these matrix transposes so the graph remains

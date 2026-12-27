@@ -21,8 +21,18 @@ namespace ngfem
         shared_ptr<CoefficientFunction> Rebuild(
             const Array<shared_ptr<CoefficientFunction>> &inputs) const override
         {
-            return order == 1 ? GradCF(inputs[0], dim, surface)
-                              : HesseCF(inputs[0], dim, surface);
+            if (order != 1)
+                return HesseCF(inputs[0], dim, surface);
+
+            auto value = GradCF(inputs[0], dim, surface);
+            // A raw direction or replacement may reduce a symbolic surface
+            // gradient to a stencil. Keep its operand so NestedGradient still
+            // projects the older derivative slot on curved boundaries.
+            if (surface && (dynamic_cast<GradCoefficientFunction<2> *>(value.get()) ||
+                            dynamic_cast<GradCoefficientFunction<3> *>(value.get())))
+                return make_shared<SymbolicDerivativeCoefficientFunction>(
+                    inputs[0], dim, order, surface, value);
+            return value;
         }
 
     public:
@@ -47,12 +57,39 @@ namespace ngfem
                 return evaluator->Diff(var, dir);
             return Rebuild({operands[0]->Diff(var, dir)});
         }
+        bool IsSurfaceGradient(int space_dim) const
+        {
+            return order == 1 && surface && dim == space_dim;
+        }
         shared_ptr<CoefficientFunction> NestedGradient(int next_dim, bool next_surface) const;
     };
 
     static ngcore::RegisterClassForArchive<SymbolicDerivativeCoefficientFunction,
                                            CoefficientFunction>
         reg_symbolic_derivative;
+
+    // The projected evaluator contains a mesh normal that NGSolve cannot
+    // archive. Reconstruct it from the inner gradient on deserialization.
+    class NestedSurfaceGradientCF final : public SymbolicDerivativeCoefficientFunction
+    {
+        static shared_ptr<CoefficientFunction> MakeEvaluator(
+            const shared_ptr<CoefficientFunction> &gradient, int dim)
+        {
+            auto first = dynamic_pointer_cast<SymbolicDerivativeCoefficientFunction>(gradient);
+            if (!first || !first->IsSurfaceGradient(dim))
+                throw Exception("NestedSurfaceGradientCF: expected a surface gradient");
+            return HesseCF(first->SemanticOperands()[0], dim, true);
+        }
+
+    public:
+        NestedSurfaceGradientCF(shared_ptr<CoefficientFunction> gradient, int dim)
+            : SymbolicDerivativeCoefficientFunction(gradient, dim, 1, true,
+                                                    MakeEvaluator(gradient, dim)) {}
+        auto GetCArgs() const { return tuple{operands[0], Dimensions()[0]}; }
+    };
+
+    static ngcore::RegisterClassForArchive<NestedSurfaceGradientCF, CoefficientFunction>
+        reg_nested_surface_gradient;
 
     struct ProxyInfo
     {
@@ -318,12 +355,10 @@ namespace ngfem
         {
             // Keep the derivative as a symbolic operand. Its numerical value
             // can be differentiated again without a higher-order FE operator.
-            // Two surface gradients also project the older derivative slot.
-            auto value = order == 1 && dim == next_dim && surface && next_surface
-                             ? HesseCF(operands[0], dim, true)
-                             : GradCF(evaluator, next_dim, next_surface);
+            if (next_surface && IsSurfaceGradient(next_dim))
+                return make_shared<NestedSurfaceGradientCF>(gradient, dim);
             return make_shared<SymbolicDerivativeCoefficientFunction>(
-                gradient, next_dim, 1, next_surface, value);
+                gradient, next_dim, 1, next_surface, GradCF(evaluator, next_dim, next_surface));
         }
         if (order != 1 || dim != next_dim || surface != next_surface)
             throw Exception("GradCF: this nested symbolic derivative requires a higher native operator");

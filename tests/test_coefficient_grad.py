@@ -796,6 +796,46 @@ def test_boundary_hessian_preserves_derivative_and_value_axes(
         assert _l2_error(hessian, expected, mesh, **layout) < 2e-7 * expected_norm
 
 
+@pytest.mark.parametrize("dim", [2, 3])
+@pytest.mark.parametrize("factor", [1.0, 1 + 2j], ids=["real", "complex"])
+def test_nested_surface_gradient_retains_projection(dim, factor):
+    domain = unit_square if dim == 2 else unit_cube
+    mesh = Mesh(domain.GenerateMesh(maxh=0.65))
+    displacement = GridFunction(VectorH1(mesh, order=2))
+    displacement.Set(CF((0,) * (dim - 1) + (x**2 / 2,)))
+    mesh.SetDeformation(displacement)
+    bottom = mesh.Boundaries("bottom")
+    assert Integrate(CF(1), mesh, definedon=bottom) > 1
+
+    field = dg.ScalarField(2 * x, dim=dim)
+    first = dg.GradCF(field, dim, surface=True)
+    nested = dg.GradCF(first, dim, surface=True)
+    direction = factor * x
+
+    # On the parabola or parabolic cylinder, grad_S(x) = t / (1 + x**2).
+    # Differentiating it and projecting both slots gives the intrinsic Hessian.
+    s = 1 + x**2
+    tangent = CF((1,) + (0,) * (dim - 2) + (x,))
+    expected = (-factor * x / s**3) * OuterProduct(tangent, tangent)
+
+    def check(result, reference):
+        assert tuple(result.dims) == (dim, dim)
+        assert result.is_complex == isinstance(factor, complex)
+        error = result - reference
+        squared = Integrate(InnerProduct(error, error), mesh, definedon=bottom)
+        assert abs(squared) < 1e-12
+
+    check(nested.Diff(field, direction), expected)
+    replaced = nested.Replace({field: direction})
+    check(replaced, expected)
+
+    # Restore the operand together with the gradient to check graph identity.
+    restored, target = pickle.loads(pickle.dumps((replaced, direction)))
+    check(restored, expected)
+    check(restored.Replace({target: -direction}), -expected)
+    check(restored.Diff(target, -direction), -expected)
+
+
 def test_boundary_tensor_hessian_retains_symbolic_operand():
     mesh = Mesh(unit_square.GenerateMesh(maxh=0.5))
     variable = CF((x**2, x * y, y**2, x**2 * y), dims=(2, 2))
