@@ -279,5 +279,20 @@ def test_inner_product_forms_accepts_traced_zero_zero_doubleform():
     assert l2_error(out, expected, mesh) == pytest.approx(0)
 
 
+def test_boundary_raise_lower_selected_axes(oblique_projection_data):
+    point, manifold, data = oblique_projection_data
+    covariant = dg.TensorField(data, "11")
+    contravariant = dg.TensorField(data, "00")
+
+    # At x=1 the face metric is the all-ones matrix. Its tangential
+    # inverse in ambient coordinates is diag(0, 1).
+    raised = manifold.Raise(covariant, [1], vb=BND)
+    lowered = manifold.Lower(contravariant, [1], vb=BND)
+    assert raised.covariant_indices == "10"
+    assert lowered.covariant_indices == "01"
+    assert raised(point) == pytest.approx((0, 3, 0, 5), abs=1e-12)
+    assert lowered(point) == pytest.approx((5, 5, 4, 4), abs=1e-12)
+
+
 if __name__ == "__main__":
     pytest.main([__file__])
