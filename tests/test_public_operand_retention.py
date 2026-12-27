@@ -180,3 +180,42 @@ def test_empty_musical_indices_still_validate_tensor_dimension(operation):
 
     with pytest.raises(NgException, match="tensor dimension does not match"):
         getattr(manifold, operation)(field, [])
+
+
+@pytest.mark.parametrize("slot", ["left", "right"])
+@pytest.mark.parametrize("kind", ["oneform", "tensor", "doubleform"])
+@pytest.mark.parametrize("case", ["concrete", "empty-block", "formal-zero"])
+def test_contract_slot_rejects_covectors(slot, kind, case):
+    metric = ng.CF((2, 1, 1, 3), dims=(2, 2))
+    manifold = dg.RiemannianManifold(metric)
+    covector = {
+        "oneform": dg.OneForm(unit),
+        "tensor": dg.TensorField(unit, "1"),
+        "doubleform": dg.DoubleForm(unit, p=1, q=0, dim=2),
+    }[kind]
+    if case == "formal-zero":
+        field = dg.FormalZeroDoubleForm(1, 1, 2)
+    elif case == "empty-block":
+        p, q = (0, 1) if slot == "left" else (1, 0)
+        field = dg.DoubleForm(unit, p=p, q=q, dim=2)
+    else:
+        field = dg.DoubleForm(ng.CF((2, 3, 5, 7), dims=(2, 2)), p=1, q=1, dim=2)
+
+    with pytest.raises(TypeError, match="ContractSlot.*contravariant"):
+        manifold.ContractSlot(field, covector, slot)
+
+
+@pytest.mark.parametrize("slot", ["left", "right"])
+def test_contract_slot_accepts_vectors_after_explicit_raising(slot, make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.6)
+    point = mesh(0.25, 0.41)
+    metric = ng.CF((2, 1, 1, 3), dims=(2, 2))
+    manifold = dg.RiemannianManifold(metric)
+    field = dg.DoubleForm(ng.CF((2, 3, 5, 7), dims=(2, 2)), p=1, q=1, dim=2)
+
+    # The metric dual of dx has components (3/5, -1/5).
+    dual = ng.CF((3 / 5, -1 / 5))
+    expected = (0.2, 0.4) if slot == "left" else (0.6, 1.6)
+    for vector_arg in (dual, dg.TensorField(dual, "0"), manifold.Raise(dg.OneForm(unit))):
+        result = manifold.ContractSlot(field, vector_arg, slot)
+        assert result(point) == pytest.approx(expected)

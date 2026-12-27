@@ -1069,6 +1069,11 @@ def materialize_zero(obj):
 
 def _contract_slot_formal(M, tf, vf, slot="left"):
     _validate_manifold_form(M, tf)
+    if isinstance(vf, _CPP_TensorField) and vf.covariant_indices != "0":
+        raise TypeError(
+            "ContractSlot requires a contravariant vector. "
+            "Use M.Raise to convert a one-form to its metric dual."
+        )
     vf = _as_vector_operand(vf)
     _validate_manifold_form(M, vf)
     slot_id = _parse_slot(slot)

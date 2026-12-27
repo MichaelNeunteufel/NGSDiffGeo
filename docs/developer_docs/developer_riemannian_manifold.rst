@@ -149,8 +149,10 @@ Both ``Trace`` and ``SlotInnerProduct`` are complex-linear.
 ``Contraction`` removes one tensor axis by pairing it with a vector. A
 contravariant tensor axis inserts the metric before contraction.
 ``ContractSlot`` maps the double-form left/right slot convention onto that
-primitive. ``Transpose`` is an axis permutation and therefore permutes both
-component values and covariance metadata.
+primitive. It accepts a typed contravariant vector (mask ``"0"``) or a raw
+vector-valued coefficient. Convert a one-form to its metric dual with
+``M.Raise`` before passing it. This check also applies to formal zeros and
+empty blocks. ``Transpose`` permutes component axes and covariance metadata.
 
 ``InnerProduct(A, B)`` pairs every axis using the same intrinsic
 contraction rule. With a real Riemannian metric the pairing is Hermitian,
