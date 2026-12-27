@@ -12,6 +12,33 @@ import ngsolve
 from tests._helpers import assert_l2_close
 
 
+@pytest.mark.parametrize(
+    "metric",
+    [CF(1), CF((1, 2, 3, 4, 5, 6), dims=(2, 3))],
+    ids=["scalar", "rectangular"],
+)
+def test_metric_requires_square_matrix(metric):
+    with pytest.raises(NgException, match="input must be a square matrix"):
+        dg.RiemannianManifold(metric)
+
+
+def test_metric_rejects_unsupported_square_dimension():
+    with pytest.raises(NgException, match="only 2D and 3D manifolds"):
+        dg.RiemannianManifold(Id(4))
+
+
+@pytest.mark.parametrize("kind", ["ProxyFunction", "GridFunction"])
+def test_direct_metric_requires_regge_space(make_unit_square_mesh, kind):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    space = ngsolve.MatrixValued(ngsolve.H1(mesh))
+    metric = (
+        space.TrialFunction() if kind == "ProxyFunction" else ngsolve.GridFunction(space)
+    )
+
+    with pytest.raises(NgException, match=f"{kind} must be from HCurlCurlFESpace"):
+        dg.RiemannianManifold(metric)
+
+
 def test_metric_rejects_test_proxy_hidden_by_native_zero_simplification(
     make_unit_square_mesh,
 ):

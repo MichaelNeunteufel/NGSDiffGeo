@@ -162,7 +162,7 @@ jobs:
           (cd "$regression" && ./blocked_gradient)
           PYTHONPATH="$PWD/scripts:$regression:$PYTHONPATH" python tests/blocked_gradient/mixed_gradient.py
       - name: Run the complete Python suite
-        run: python -m pytest -ra --tb=short tests/ scripts/test_check_ngsolve_wheels.py
+        run: python -m pytest -ra --tb=short --durations=25 tests/ scripts/test_check_ngsolve_wheels.py
       - name: Build documentation with the tested source installation
         run: |
           make -C docs html SPHINXOPTS="-W --keep-going"
@@ -325,7 +325,7 @@ jobs:
           source_version = Parser().parsestr(Path("PKG-INFO").read_text())["Version"]
           assert version("ngsdiffgeo") == source_version
           PY
-          python -m pytest -ra --tb=short tests/ scripts/test_check_ngsolve_wheels.py
+          python -m pytest -ra --tb=short --durations=25 tests/ scripts/test_check_ngsolve_wheels.py
 
       - uses: actions/upload-artifact@v6
         with:
@@ -456,7 +456,7 @@ jobs:
       - name: Run tests
         run: |
           python -c "import ngsolve; print('NGSolve import OK:', ngsolve.__version__)"
-          python -m pytest -ra --tb=short tests/ scripts/test_check_ngsolve_wheels.py
+          python -m pytest -ra --tb=short --durations=25 tests/ scripts/test_check_ngsolve_wheels.py
 
   publish_testpypi:
     name: Publish to TestPyPI

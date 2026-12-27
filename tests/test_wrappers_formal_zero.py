@@ -10,6 +10,37 @@ import ngsdiffgeo as dg
 from tests._helpers import assert_l2_close, l2_norm
 
 
+@pytest.mark.parametrize(
+    "slot, degrees", [("left", (2, 2)), ("right", (0, 0)), ("both", (2, 0))]
+)
+def test_boundary_star_changes_only_selected_formal_degrees(
+    rm_euclidean_3d, slot, degrees
+):
+    form = dg.FormalZeroDoubleForm(0, 2, 3)
+    result = rm_euclidean_3d.star(form, vb=BND, slot=slot)
+
+    assert isinstance(result, dg.FormalZeroDoubleForm)
+    assert (result.degree_left, result.degree_right) == degrees
+    assert result.dim_space == 3
+
+
+@pytest.mark.parametrize("slot", ["middle", 2])
+def test_star_rejects_unknown_slot_before_formal_zero(rm_euclidean_2d, slot):
+    form = dg.FormalZeroDoubleForm(1, 0, 2)
+    with pytest.raises(ValueError, match="slot must be"):
+        rm_euclidean_2d.star(form, slot=slot)
+
+
+@pytest.mark.parametrize("operation", ["ContractSlot", "d_cov", "delta_cov", "CovDiv"])
+def test_single_slot_operations_reject_both_on_formal_zero(rm_euclidean_2d, operation):
+    form = dg.FormalZeroDoubleForm(0, 1, 2)
+    method = getattr(rm_euclidean_2d, operation)
+    args = (rm_euclidean_2d.normal,) if operation == "ContractSlot" else ()
+
+    with pytest.raises(ValueError, match=f"{operation}: slot must be 'left' or 'right'"):
+        method(form, *args, slot="both")
+
+
 def test_contract_slot_formal_preserves_negative_degree_propagation():
     dim = 2
     rm = dg.RiemannianManifold(Id(dim))
