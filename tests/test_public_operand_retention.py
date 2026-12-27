@@ -1,6 +1,7 @@
 """Check semantic operands through manifold operations and implicit conversions."""
 
 import pickle
+from array import array
 
 import ngsdiffgeo as dg
 import ngsolve as ng
@@ -134,7 +135,11 @@ def test_contraction_preserves_rank_three_operand(kind, reverse, make_unit_cube_
         check(operand, expression, direction, (1, 2), 2, point)
 
 @pytest.mark.parametrize("operation", ["Raise", "Lower"])
-@pytest.mark.parametrize("indices", [[], ()], ids=["list", "tuple"])
+@pytest.mark.parametrize(
+    "indices",
+    [[], (), range(0), array("i"), np.array([], dtype=np.int64)],
+    ids=["list", "tuple", "range", "array", "numpy"],
+)
 @pytest.mark.parametrize("scale", [0, 2, 1j])
 @pytest.mark.parametrize(
     "kind, expected_type, space_dim",

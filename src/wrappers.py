@@ -2112,19 +2112,19 @@ class RiemannianManifold(_CPP_RiemannianManifold):
     def Raise(self, tf, index=0, vb=ngsolve.VOL):
         if isinstance(index, (list, tuple)):
             out = _CPP_RiemannianManifold.Raise(self, tf, list(index), vb)
-            if not index:
-                return _tensor_identity(out, _infer_dim(out) or 0)
         else:
             out = _CPP_RiemannianManifold.Raise(self, tf, index, vb)
+        if out is tf:
+            return _tensor_identity(out, _infer_dim(out) or 0)
         return as_tensorfield(out)
 
     def Lower(self, tf, index=0, vb=ngsolve.VOL):
         if isinstance(index, (list, tuple)):
             out = _CPP_RiemannianManifold.Lower(self, tf, list(index), vb)
-            if not index:
-                return _tensor_identity(out, _infer_dim(out) or 0)
         else:
             out = _CPP_RiemannianManifold.Lower(self, tf, index, vb)
+        if out is tf:
+            return _tensor_identity(out, _infer_dim(out) or 0)
         return as_tensorfield(out)
 
     @property
