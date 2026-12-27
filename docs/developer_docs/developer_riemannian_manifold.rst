@@ -138,6 +138,8 @@ and contracts one left/right pair. A typed ``sigma`` must have covariance
 mask ``"11"``, even when the first operand gives a scalar or formal-zero
 shortcut. Use ``M.Lower(sigma, index)`` to lower each contravariant axis
 before contracting. Raw rank-two coefficients are interpreted as covariant.
+A ``TwoForm`` is read as a covariant, skew-symmetric tensor and remains a
+valid target for differentiation and replacement.
 ``SlotInnerProduct`` is the complete
 double-form trace, with factorial normalization when ``forms=True``.
 Both ``Trace`` and ``SlotInnerProduct`` are complex-linear.

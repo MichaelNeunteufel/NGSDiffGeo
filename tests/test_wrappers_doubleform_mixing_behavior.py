@@ -148,6 +148,46 @@ def test_equivalent_coercion_trace_sigma_tensor11_autopromotion(
     assert l2_error(mixed, explicit, mesh) == pytest.approx(0.0)
 
 
+@pytest.mark.parametrize("compact", [True, False], ids=["compact", "dense"])
+@pytest.mark.parametrize("factor", [0.0, 1.0, 1j], ids=["zero", "real", "complex"])
+@pytest.mark.parametrize("non_diagonal", [False, True], ids=["euclidean", "non-diagonal"])
+def test_trace_sigma_preserves_twoform_operand(
+    compact, factor, non_diagonal, make_unit_square_mesh
+):
+    mesh = make_unit_square_mesh(maxh=0.6)
+    point = mesh(0.31, 0.39)
+    if non_diagonal:
+        metric = CF((2, 1, 1, 3), dims=(2, 2))
+        coefficients = CF((2, -1, 3, 5), dims=(2, 2))
+        # Raising both slots of the area form divides it by det(g).
+        contraction = -4 / 5
+    else:
+        metric = Id(2)
+        coefficients = CF((0, 1, 0, 0), dims=(2, 2))
+        contraction = 1
+
+    manifold = dg.RiemannianManifold(metric)
+    phi = dg.DoubleForm(coefficients, p=1, q=1, dim=2)
+
+    def twoform(scale):
+        if compact:
+            return dg.TwoForm((scale,), dim=2)
+        return dg.TwoForm(CF((0, scale, -scale, 0), dims=(2, 2)), dim=2)
+
+    sigma = twoform(factor)
+    value = manifold.TraceSigma(phi, sigma)
+    restored = pickle.loads(pickle.dumps((sigma, value)))
+    for operand, result in ((sigma, value), restored):
+        assert result(point) == pytest.approx(factor * contraction)
+        assert result.Diff(operand, twoform(1))(point) == pytest.approx(contraction)
+        jacobian = result.Diff(operand)
+        assert tuple(jacobian.dims) == (2, 2)
+        _, upper, lower, _ = jacobian(point)
+        assert upper - lower == pytest.approx(contraction)
+        replaced = result.Replace({operand: twoform(2)})
+        assert replaced(point) == pytest.approx(2 * contraction)
+
+
 @pytest.mark.parametrize("mask", ["10", "01", "00"])
 @pytest.mark.parametrize("form_kind", ["double-form", "formal-zero", "scalar"])
 def test_trace_sigma_rejects_non_covariant_typed_sigma(mask, form_kind):

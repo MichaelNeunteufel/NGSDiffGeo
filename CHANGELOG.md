@@ -24,6 +24,7 @@
   operands.
 - `TraceSigma` rejects typed sigma operands with covariance other than `"11"`.
   Lower contravariant axes explicitly with `M.Lower` before calling it.
+  It preserves a `TwoForm` used as `sigma` for differentiation and replacement.
   Tensor scaling rejects conflicting ambient dimensions in both multiplication
   orders and in tensor division by a scalar.
 - `InnerProduct` is linear in the first argument and conjugates the second
