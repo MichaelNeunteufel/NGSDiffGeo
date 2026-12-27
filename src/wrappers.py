@@ -957,6 +957,14 @@ def as_scalarfield(cf, *, dim=-1):
     return as_kform(cf, k=0, dim=dim)
 
 
+def _as_scalar_operand(cf, dim):
+    if isinstance(cf, _CPP_ScalarField):
+        return as_scalarfield(_with_scalar_dimension(cf, dim), dim=dim)
+    if isinstance(cf, _CPP_TensorField):
+        cf = _cpp._ScaleCoefficient(cf, ngsolve.CF(1))
+    return as_scalarfield(cf, dim=dim)
+
+
 def as_oneform(cf):
     return as_kform(cf, k=1)
 
@@ -1061,7 +1069,7 @@ def materialize_zero(obj):
 
 def _contract_slot_formal(M, tf, vf, slot="left"):
     _validate_manifold_form(M, tf)
-    vf = as_vectorfield(vf)
+    vf = _as_vector_operand(vf)
     _validate_manifold_form(M, vf)
     slot_id = _parse_slot(slot)
     if slot_id not in (0, 1):
@@ -1087,8 +1095,7 @@ def _contract_slot_formal(M, tf, vf, slot="left"):
             reason="ContractSlot",
         )
 
-    vf_wrapped = as_vectorfield(vf)
-    out = _CPP_RiemannianManifold.ContractSlot(M, tf, vf_wrapped, slot_id)
+    out = _CPP_RiemannianManifold.ContractSlot(M, tf, vf, slot_id)
     return as_doubleform(out, p=out.degree_left, q=out.degree_right, dim=M.dim)
 
 
@@ -1120,7 +1127,7 @@ def _project_doubleform_formal(
         p_out, q_out = _projected_doubleform_degrees(0, 0, left_mode, right_mode)
         if left_mode in (2, 4) or right_mode in (2, 4):
             return FormalZeroDoubleForm(p_out, q_out, M.dim, reason="ProjectDoubleForm")
-        return as_scalarfield(tf, dim=M.dim)
+        return _with_scalar_dimension(tf, M.dim)
 
     if not isinstance(tf, (DoubleForm, _CPP_DoubleForm)):
         raise TypeError(
@@ -1707,6 +1714,12 @@ def as_vectorfield(cf):
     return VectorField(cf)
 
 
+def _as_vector_operand(cf):
+    if isinstance(cf, _CPP_TensorField) and not isinstance(cf, VectorField):
+        cf = _cpp._ScaleCoefficient(cf, ngsolve.CF(1))
+    return as_vectorfield(cf)
+
+
 def as_tensorfield(cf, *, covariant_indices=None, dim=-1):
     if covariant_indices is None:
         try:
@@ -1724,6 +1737,21 @@ def as_tensorfield(cf, *, covariant_indices=None, dim=-1):
     elif covariant_indices == "1":
         return OneForm(cf)
     return TensorField(cf, covariant_indices=covariant_indices)
+
+
+def _tensor_identity(cf, dim):
+    if _is_scalarfield_like(cf):
+        return _as_scalar_operand(cf, dim)
+    if isinstance(cf, (VectorField, OneForm)):
+        return cf
+    if isinstance(cf, _CPP_TensorField):
+        variance = cf.covariant_indices
+        if type(cf) is _CPP_TensorField and len(variance) > 1:
+            return cf
+        # Preserve the input even when the identity returns another wrapper type.
+        value = _cpp._ScaleCoefficient(cf, ngsolve.CF(1))
+        return as_tensorfield(value, covariant_indices=variance, dim=dim)
+    return as_tensorfield(cf, dim=dim)
 
 
 # ---------------- wrapping of exported C++ functions ----------------
@@ -1872,9 +1900,8 @@ def slot_inner_product(a, M, vb=ngsolve.VOL, forms=True):
         if forms:
             _validate_inner_product_compatibility(a, a, forms=True)
         return as_scalarfield(0, dim=M.dim)
-    a = _with_scalar_dimension(a, M.dim)
     if _is_scalarfield_like(a):
-        return as_scalarfield(a, dim=M.dim)
+        return _as_scalar_operand(a, M.dim)
     out = _cpp.slot_inner_product(a, M, vb, forms)
     return as_scalarfield(out, dim=M.dim)
 
@@ -2216,6 +2243,8 @@ class RiemannianManifold(_CPP_RiemannianManifold):
             k_in = getattr(tf, "degree", None)
             if k_in is None:
                 return as_tensorfield(out, dim=self.dim)
+            if k_in == 0:
+                return _as_scalar_operand(out, self.dim)
             k_out = k_in - 1 if mode_str in ("n", "normal", "2") else k_in
             return as_kform(out, k=k_out, dim=self.dim)
 
@@ -2238,6 +2267,8 @@ class RiemannianManifold(_CPP_RiemannianManifold):
                 return as_doubleform(out, p=p_out, q=q_out, dim=self.dim)
             return as_doubleform(out, p=p_in, q=q_in, dim=self.dim)
 
+        if out is tf:
+            return _tensor_identity(out, self.dim)
         return as_tensorfield(out, dim=self.dim)
 
     def ContractSlot(self, tf, vf, slot="left"):
@@ -2391,7 +2422,7 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         if _is_scalarfield_like(tf):
             if l is not None:
                 if l == 0:
-                    return as_scalarfield(tf, dim=self.dim)
+                    return _as_scalar_operand(tf, self.dim)
                 raise ValueError(
                     "Trace: l is only supported for double-forms. Use index1/index2 for tensor fields"
                 )
@@ -2399,7 +2430,7 @@ class RiemannianManifold(_CPP_RiemannianManifold):
 
         if l is not None:
             if l == 0:
-                return as_tensorfield(tf, dim=self.dim)
+                return _tensor_identity(tf, self.dim)
             raise ValueError(
                 "Trace: l is only supported for double-forms. Use index1/index2 for tensor fields"
             )
@@ -2530,9 +2561,8 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         _validate_manifold_form(self, tf, vb)
         if is_formal_zero(tf):
             return as_scalarfield(0, dim=self.dim)
-        tf = _with_scalar_dimension(tf, self.dim)
         if _is_scalarfield_like(tf):
-            return as_scalarfield(tf, dim=self.dim)
+            return _as_scalar_operand(tf, self.dim)
         out = _CPP_RiemannianManifold.SlotInnerProduct(self, tf, vb, forms)
         return as_scalarfield(out, dim=self.dim)
 
@@ -2540,47 +2570,22 @@ class RiemannianManifold(_CPP_RiemannianManifold):
         if is_formal_zero(tf) or is_formal_zero(vf):
             return _contraction_formal(self, tf, vf, slot=slot)
 
-        tf_wrapped = as_tensorfield(tf)
-        vf_wrapped = as_tensorfield(vf)
-        if (
-            isinstance(tf_wrapped, VectorField)
-            and isinstance(
-                vf_wrapped, (ScalarField, OneForm, TwoForm, ThreeForm, GenericKForm)
-            )
-            and int(vf_wrapped.degree) == 0
-        ) or (
-            isinstance(vf_wrapped, VectorField)
-            and isinstance(
-                tf_wrapped, (ScalarField, OneForm, TwoForm, ThreeForm, GenericKForm)
-            )
-            and int(tf_wrapped.degree) == 0
-        ):
-            return _contraction_formal(self, tf, vf, slot=slot)
-
-        # Accept inputs where exactly one argument is a vector field. The other can be any tensor (including k-forms).
-
-        if isinstance(tf_wrapped, VectorField) and not isinstance(
-            vf_wrapped, VectorField
-        ):
-            tensor_arg, vector_arg = vf_wrapped, tf_wrapped
-        elif isinstance(vf_wrapped, VectorField) and not isinstance(
-            tf_wrapped, VectorField
-        ):
-            tensor_arg, vector_arg = tf_wrapped, vf_wrapped
-        else:
+        left = tf if isinstance(tf, _CPP_TensorField) else as_tensorfield(tf)
+        right = vf if isinstance(vf, _CPP_TensorField) else as_tensorfield(vf)
+        left_is_vector = left.covariant_indices == "0"
+        right_is_vector = right.covariant_indices == "0"
+        if left_is_vector == right_is_vector:
             raise TypeError(
                 f"Contraction expects exactly one vector field and one tensor field, but received {type(tf)} and {type(vf)}"
             )
 
-        out = _CPP_RiemannianManifold.Contraction(self, tensor_arg, vector_arg, slot)
+        tensor, vector = (right, left) if left_is_vector else (left, right)
+        if _is_scalarfield_like(tensor):
+            return _contraction_formal(self, tf, vf, slot=slot)
 
-        # Preserve k-form typing/dimension when the tensor argument was a form.
-        if isinstance(
-            tensor_arg, (ScalarField, OneForm, TwoForm, ThreeForm, GenericKForm)
-        ):
-            k_in = getattr(tensor_arg, "degree", None)
-            if k_in is not None and k_in > 0:
-                return as_kform(out, k=k_in - 1, dim=self.dim)
+        out = _CPP_RiemannianManifold.Contraction(
+            self, tensor, _as_vector_operand(vector), slot
+        )
         return as_tensorfield(out, dim=self.dim)
 
     def Transpose(self, tf, index1=0, index2=1):

@@ -260,7 +260,10 @@ The contract covers musical maps, traces, tensor and slot inner products,
 cross products, contractions, transposition, ``S``, ``J``, ``s``, and the
 algebra used to assemble differential operators. Structural results that are
 mathematically independent of the input, such as a degree-overflow form, may
-still return a fresh zero.
+still return a fresh zero. Identity operations such as ``Trace(l=0)`` and
+``ProjectTensor(mode="none")`` retain the input dependency when the result
+uses a different wrapper type. The same applies to vector arguments converted
+for ``Contraction`` and ``ContractSlot`` and to scalar slot inner products.
 
 
 Covariant differential operators
