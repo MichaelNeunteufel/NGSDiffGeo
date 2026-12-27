@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Nested surface gradients of a scalar field retain both tangential
+  projections when `Diff` or `Replace` supplies a plain coefficient.
 - Fixed face metric algebra for Regge grid functions on true exterior boundary
   rules by using the ambient metric from the adjacent volume element.
 - Ambient Regge algebra on 3D edges requires an element-edge rule when the

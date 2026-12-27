@@ -15,6 +15,64 @@ def two_form_3d(a12, a13, a23):
 
 
 @pytest.fixture
+def oblique_projection_data(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    point = mesh(1, 0.36, VOL_or_BND=BND)
+    manifold = dg.RiemannianManifold(CF((2, 1, 1, 1), dims=(2, 2)))
+    data = CF((2, 3, -1, 5), dims=(2, 2))
+    return point, manifold, data
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "degrees", "expected"),
+    [("n", "F", (0, 1), (-6, 0)), ("F", "n", (1, 0), (-2, 0))],
+)
+def test_double_form_custom_normal_and_tangent(
+    oblique_projection_data, left, right, degrees, expected
+):
+    point, manifold, data = oblique_projection_data
+    form = dg.DoubleForm(data, p=1, q=1, dim=2)
+    normal = dg.VectorField(CF((0, 1)))
+
+    # The supplied unit normal has metric dual (1, 1).
+    # Insertion picks the second row or column, then (a, b) maps to (a-b, 0).
+    projected = manifold.ProjectDoubleForm(form, left=left, right=right, normal=normal)
+
+    assert (projected.degree_left, projected.degree_right) == degrees
+    assert projected.covariant_indices == "1"
+    assert projected(point) == pytest.approx(expected, rel=0, abs=1e-13)
+
+
+@pytest.mark.parametrize(
+    ("variance", "expected"),
+    [("10", (0, 1)), ("11", (-2, -2)), ("00", (0, 5)), ("01", (3, 3))],
+)
+def test_tensor_normal_projection_respects_variance(
+    oblique_projection_data, variance, expected
+):
+    point, manifold, data = oblique_projection_data
+    tensor = dg.TensorField(data, variance)
+
+    # At x=1 the unit normal is (1, -1) with metric dual (1, 0).
+    # The tangent projector sends (a, b) to (0, a+b) on vectors and (b, b) on covectors.
+    projected = manifold.ProjectTensor(tensor, mode="n")
+
+    assert projected.covariant_indices == variance[1]
+    assert projected(point) == pytest.approx(expected, rel=0, abs=1e-13)
+
+
+def test_boundary_vector_derivative_projects_both_slots(oblique_projection_data):
+    point, manifold, _ = oblique_projection_data
+    field = dg.VectorField(CF((2 * x + 3 * y, -x + 5 * y)))
+    result = manifold.CovDerivative(field, vb=BND)
+
+    # At x=1 the projected dy is (1, 1) and the projected y derivative is (0, 8).
+    assert result.covariant_indices == "10"
+    assert tuple(result.dims) == (2, 2)
+    assert result(point) == pytest.approx((0, 8, 0, 8), rel=0, abs=1e-10)
+
+
+@pytest.fixture
 def square_double_form(make_unit_square_mesh, rm_euclidean_2d):
     alpha = dg.OneForm(CF((x + 1, y + 2)))
     beta = dg.OneForm(CF((2 * x, 3 * y)))
