@@ -342,6 +342,31 @@ def test_point_measure_and_normalized_scalar_pairing(make_unit_square_mesh):
     assert isinstance(product, dg.ScalarField)
     assert Integrate(product * density, mesh, definedon=points) == pytest.approx(24)
     assert Integrate(manifold.star(left, vb=BBND), mesh, definedon=points) == pytest.approx(8)
+    inverse = manifold.inv_star(left, vb=BBND)
+    assert tuple(inverse.dims) == ()
+    assert Integrate(inverse, mesh, definedon=points) == pytest.approx(8)
+
+
+def test_nondefault_tensor_slots(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    point = mesh(0.3, 0.4)
+    manifold = dg.RiemannianManifold(Id(2))
+    tensor = dg.TensorField(CF(tuple(range(1, 9)), dims=(2, 2, 2)), "101")
+    vector = dg.VectorField(CF((0, 1)))
+
+    transposed = manifold.Transpose(tensor, 1, 2)
+    assert transposed.covariant_indices == "110"
+    assert transposed(point) == pytest.approx((1, 3, 2, 4, 5, 7, 6, 8))
+
+    # The middle slot is contravariant, so e_y contracts via g e_y = (1, 3).
+    metric = dg.RiemannianManifold(CF((2, 1, 1, 3), dims=(2, 2)))
+    contracted = metric.Contraction(tensor, vector, slot=1)
+    assert contracted.covariant_indices == "11"
+    assert contracted(point) == pytest.approx((10, 14, 26, 30))
+
+    traced = manifold.Trace(tensor, index1=0, index2=2)
+    assert traced.covariant_indices == "0"
+    assert traced(point) == pytest.approx((7, 11))
 
 
 def _curved_tetrahedron_edge_mesh(reverse_numbering=False, *, kappa=0.5):

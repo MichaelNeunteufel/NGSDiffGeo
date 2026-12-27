@@ -140,6 +140,11 @@ def test_double_form_covdiv_slot_degrees():
     assert div_left.degree_right == 1
     assert div_right.degree_left == 1
     assert div_right.degree_right == 0
+    # For A_ij = alpha_i beta_j, differentiate columns on the left
+    # and rows on the right. The divergence of beta vanishes.
+    point = mesh(0.2, 0.3)
+    assert div_left(point) == pytest.approx((2.6, 1.1), abs=1e-10)
+    assert div_right(point) == pytest.approx((1.2, 0.7), abs=1e-10)
     assert l2_error(div_left, div_left_int, mesh) < 1e-12
     assert l2_error(div_right, div_right_int, mesh) < 1e-12
 
