@@ -1284,10 +1284,12 @@ def _prepare_inner_product_operands(a, b, *, dim, forms=False):
 
 
 def _normalize_trace_sigma_sigma(sigma, *, dim):
-    try:
-        return _as_doubleform_like(sigma, dim=dim)
-    except TypeError:
-        return DoubleForm(sigma, p=1, q=1, dim=dim)
+    if isinstance(sigma, _CPP_DoubleForm):
+        return sigma
+    if isinstance(sigma, _CPP_TensorField):
+        # Keep the original wrapper as a target for Diff and Replace.
+        sigma = _cpp._ScaleCoefficient(sigma, ngsolve.CF(1))
+    return DoubleForm(sigma, p=1, q=1, dim=dim)
 
 
 def _d_formal(a):
