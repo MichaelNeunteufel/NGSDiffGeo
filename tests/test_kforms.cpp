@@ -511,8 +511,34 @@ namespace
         throw std::runtime_error("unsupported spatial test dimension");
     }
 
+    void TestInducedMetricDerivatives()
+    {
+        using namespace ngfem::kforms_internal;
+
+        auto t = make_shared<ParameterCoefficientFunction<double>>(1.0);
+        auto inverse = MakeVectorialCoefficientFunction(
+            Array<shared_ptr<CoefficientFunction>>{
+                ConstantCF(2.0), t, ConstantCF(0.0),
+                t, ConstantCF(3.0), ConstantCF(0.0),
+                ConstantCF(0.0), ConstantCF(0.0), ConstantCF(1.0)})
+            ->Reshape(Array<int>{3, 3});
+        auto form = KFormFromIndependentCF(ConstantVector({1.0, 0.0, 0.0}), 2, 3);
+
+        // Differentiate the compact evaluator directly. The public pairing
+        // switches to a dense expression for semantic differentiation.
+        auto pairing = NativeCoefficientValue(
+            CompactKFormInnerProduct(form, form, inverse));
+        // The leading minor is 6 - t^2. The direction t also varies.
+        auto first = pairing->Diff(t.get(), t);
+        auto second = first->Diff(t.get(), ConstantCF(1.0));
+        RequireSameValues(pairing, ConstantCF(5.0), "wrong induced metric minor");
+        RequireSameValues(first, ConstantCF(-2.0), "wrong directional minor");
+        RequireSameValues(second, ConstantCF(-4.0), "wrong second minor derivative");
+    }
+
     void TestCompactKFormSymbolics()
     {
+        TestInducedMetricDerivatives();
         using namespace ngfem::kforms_internal;
 
         auto compact_a = KFormFromIndependentCF(
