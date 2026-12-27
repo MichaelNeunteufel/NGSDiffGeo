@@ -816,6 +816,53 @@ def test_typed_kform_add_formal_zero_kform_keeps_type():
     assert out.degree == 1
 
 
+@pytest.mark.parametrize("double", [False, True], ids=["kform", "doubleform"])
+def test_formal_zero_arithmetic(make_unit_square_mesh, double):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    point = mesh(0.31, 0.48)
+    if double:
+        zero = dg.FormalZeroDoubleForm(1, 1, 2)
+        entries = (1, 2, -3, 5)
+        form = dg.DoubleForm(CF(entries, dims=(2, 2)), p=1, q=1, dim=2)
+    else:
+        zero = dg.FormalZeroKForm(1, 2)
+        entries = (3, -5)
+        form = dg.OneForm(CF(entries))
+
+    for result in (zero + zero, zero - zero, -zero, 3 * zero, zero * (1 + 2j)):
+        assert isinstance(result, type(zero))
+        assert result.dim_space == 2
+        if double:
+            assert (result.degree_left, result.degree_right) == (1, 1)
+        else:
+            assert result.degree == 1
+
+    for result, sign in ((zero + form, 1), (zero - form, -1), (form - zero, 1)):
+        assert tuple(result.dims) == tuple(form.dims)
+        expected = tuple(sign * entry for entry in entries)
+        assert result(point) == pytest.approx(expected, rel=0, abs=1e-14)
+
+    assert zero.Norm()(point) == 0
+    assert zero.InnerProduct(form)(point) == 0
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        dg.FormalZeroKForm(2, 2),
+        dg.TwoForm(CF((0, 1, -1, 0), dims=(2, 2)), dim=2),
+    ],
+    ids=["formal", "concrete"],
+)
+def test_formal_zero_kform_rejects_different_degree(other):
+    zero = dg.FormalZeroKForm(1, 2)
+
+    with pytest.raises(TypeError, match="k-forms of different degree"):
+        zero + other
+    with pytest.raises(TypeError, match="k-forms of different degree"):
+        zero - other
+
+
 def test_wedge_formal_zero_accepts_covariant_11_tensorfield():
     dim = 3
     zdf = dg.FormalZeroDoubleForm(0, 0, dim)

@@ -34,6 +34,16 @@ l2_norm = partial(_l2_norm, bonus_intorder=3)
 l2_error_bnd = partial(_l2_error_bnd, bonus_intorder=3)
 l2_error_bbnd = partial(_l2_error_bbnd, bonus_intorder=3)
 
+
+def compact_doubleform_basis(dim, left, right):
+    form = dg.DoubleForm(CF(1), p=0, q=0, dim=dim)
+    for slot, axes in enumerate((left, right)):
+        for axis in axes:
+            covector = CF(tuple(int(i == axis) for i in range(dim)))
+            form = dg.Wedge(form, dg.DoubleForm(covector, p=1 - slot, q=slot, dim=dim))
+    return form
+
+
 __all__ = [
     "BBND",
     "BND",
@@ -47,6 +57,7 @@ __all__ = [
     "Mesh",
     "Norm",
     "acos",
+    "compact_doubleform_basis",
     "dg",
     "dx",
     "l2_error",

@@ -4,11 +4,12 @@ import itertools
 import math
 import pickle
 
+import numpy as np
 import pytest
 
 import ngsdiffgeo as dg
 from ngsdiffgeo import ngsdiffgeo as cpp
-from ngsolve import CF, Id, Norm, Parameter, VOL, exp, x, y, z
+from ngsolve import CF, ET, Id, IntegrationRule, Norm, Parameter, VOL, exp, x, y, z
 
 from tests._helpers import assert_l2_close
 
@@ -152,6 +153,32 @@ def test_doubleform_hodge_matches_reachable_dense_path(
     )
     assert_l2_close(compact, dense, mesh, tol=1e-12)
     assert_l2_close(compact_star, dense_star, mesh, tol=1e-10)
+
+
+@pytest.mark.parametrize("slot", ["left", "right", "both"])
+def test_doubleform_hodge_replace_compact_with_dense(
+    slot, make_unit_cube_mesh, rm_euclidean_3d
+):
+    mesh = make_unit_cube_mesh(maxh=0.8)
+    points = mesh.MapToAllElements(IntegrationRule(ET.TET, 1), VOL)
+    assert len(points) > 0
+    compact = _double_basis(3, (0, 1), (0,))
+    star = dg.star(compact, rm_euclidean_3d, slot=slot)
+
+    dx, dy, dz = np.eye(3)
+    dx_dz = np.outer(dx, dz) - np.outer(dz, dx)
+    data = np.multiply.outer(dx_dz, dy)
+    dense = dg.DoubleForm(CF(tuple(data.flat), dims=data.shape), p=2, q=1, dim=3)
+    assert any("CompactHodgeMap" in name for name in dg.CFStats(star)["types"])
+    replaced = star.Replace({compact: dense})
+
+    # In the standard orientation, star(dx wedge dz) = -dy and star(dy) = dz wedge dx.
+    left = dx_dz if slot == "right" else -dy
+    right = dy if slot == "left" else -dx_dz
+    expected = np.multiply.outer(left, right)
+    assert tuple(replaced.dims) == expected.shape
+    reference = np.broadcast_to(expected.ravel(), (len(points), expected.size))
+    np.testing.assert_allclose(replaced(points), reference, atol=1e-12, rtol=0)
 
 
 _SCALAR_CASES = [
