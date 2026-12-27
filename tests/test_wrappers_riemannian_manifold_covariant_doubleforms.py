@@ -1,4 +1,5 @@
 import pytest
+from netgen.libngpy._meshing import NgException
 from netgen.occ import unit_square
 from ngsolve import BBND, BND, CF, Id, InnerProduct, Integrate, Mesh, VOL, x, y
 
@@ -324,6 +325,22 @@ def test_covariant_divergence_of_vector_at_2d_vertices(make_unit_square_mesh):
 
     assert isinstance(divergence, dg.ScalarField)
     assert Integrate(divergence.coef**2, mesh, definedon=vertices) == pytest.approx(0)
+
+
+@pytest.mark.parametrize("kind", ["vector", "double_form"])
+def test_covariant_divergence_rejects_3d_edges(rm_euclidean_3d, kind):
+    if kind == "vector":
+        field = dg.VectorField((x, y, 1))
+    else:
+        field = dg.DoubleForm(dg.OneForm((x, y, 1)), p=1, q=0, dim=3)
+
+    with pytest.raises(NgException, match="CovDivergence: .*BBND vertices in 2D"):
+        rm_euclidean_3d.CovDiv(field, vb=BBND)
+
+
+def test_covariant_divergence_rejects_block_slot_on_vector(rm_euclidean_2d):
+    with pytest.raises(ValueError, match="only supported for DoubleForm"):
+        rm_euclidean_2d.CovDiv(dg.VectorField((x, y)), slot="right", vb=VOL)
 
 
 if __name__ == "__main__":

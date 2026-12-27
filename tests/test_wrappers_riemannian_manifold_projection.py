@@ -212,6 +212,35 @@ def test_point_doubleform_conormal_projection_remains_unavailable(
         )
 
 
+@pytest.mark.parametrize(
+    "project_remaining, expected",
+    [(False, (-6, 0, 15)), (True, (-6, 0, 0))],
+    ids=["contract", "project"],
+)
+def test_right_conormal_after_left_normal_insertion(
+    make_unit_cube_mesh, rm_euclidean_3d, project_remaining, expected
+):
+    mesh = make_unit_cube_mesh(maxh=0.7)
+    point = mesh(0.37, 0, 0, VOL_or_BND=BBND)
+    alpha = dg.OneForm(CF((1, 2, 3)))
+    beta = two_form_3d(2, 3, 5)
+    form = dg.DoubleForm(dg.TensorProduct(alpha, beta), p=1, q=2, dim=3)
+
+    # alpha(e_z) beta(e_y, .) = 3 (-2 dx + 5 dz). Only dx survives on the edge.
+    result = rm_euclidean_3d.ProjectDoubleForm(
+        form,
+        left="normal",
+        right="conormal",
+        normal=dg.VectorField(CF((0, 0, 1))),
+        conormal=dg.VectorField(CF((0, 1, 0))),
+        project_remaining=project_remaining,
+    )
+
+    assert (result.degree_left, result.degree_right) == (0, 1)
+    assert result.covariant_indices == "1"
+    assert result(point) == pytest.approx(expected, rel=0, abs=1e-12)
+
+
 def test_double_form_conormal_projection_is_pure_contraction_left():
     mesh = Mesh(unit_cube.GenerateMesh(maxh=0.5))
     dim = 3
