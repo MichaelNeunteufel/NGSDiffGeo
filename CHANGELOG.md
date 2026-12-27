@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed face metric algebra for Regge grid functions on true exterior boundary
+  rules by using the ambient metric from the adjacent volume element.
+- Ambient Regge algebra on 3D edges requires an element-edge rule when the
+  calculation depends on a volume-side metric.
 - Builds against the nanobind NGSolve/Netgen SDK. The configured wheel targets
   are CPython 3.12 and 3.13 on Linux x86-64 and macOS universal2.
   Linux wheels target `manylinux_2_28_x86_64` through auditwheel.
