@@ -105,7 +105,9 @@ metric for the selected stratum. Their vector and one-form specializations are
 preserved. Rank-one and rank-two operations use reconstructible symbolic
 matrix-product nodes. Higher ranks use reconstructible einsum nodes.
 Multi-index overloads apply the same checked single-index operation in the
-supplied order.
+supplied order. For an empty index sequence, both operations preserve the
+input as a differentiation and replacement target through the established
+result wrapper conversion.
 All metric-backed algebra selects the volume, boundary, or edge metric and its
 inverse through the same internal selector. New overloads should use that
 selector so validation and cached metric identity cannot drift between
@@ -147,8 +149,10 @@ Both ``Trace`` and ``SlotInnerProduct`` are complex-linear.
 ``Contraction`` removes one tensor axis by pairing it with a vector. A
 contravariant tensor axis inserts the metric before contraction.
 ``ContractSlot`` maps the double-form left/right slot convention onto that
-primitive. ``Transpose`` is an axis permutation and therefore permutes both
-component values and covariance metadata.
+primitive. It accepts a typed contravariant vector (mask ``"0"``) or a raw
+vector-valued coefficient. Convert a one-form to its metric dual with
+``M.Raise`` before passing it. This check also applies to formal zeros and
+empty blocks. ``Transpose`` permutes component axes and covariance metadata.
 
 ``InnerProduct(A, B)`` pairs every axis using the same intrinsic
 contraction rule. With a real Riemannian metric the pairing is Hermitian,
@@ -260,7 +264,10 @@ The contract covers musical maps, traces, tensor and slot inner products,
 cross products, contractions, transposition, ``S``, ``J``, ``s``, and the
 algebra used to assemble differential operators. Structural results that are
 mathematically independent of the input, such as a degree-overflow form, may
-still return a fresh zero.
+still return a fresh zero. Identity operations such as ``Trace(l=0)`` and
+``ProjectTensor(mode="none")`` retain the input dependency when the result
+uses a different wrapper type. The same applies to vector arguments converted
+for ``Contraction`` and ``ContractSlot`` and to scalar slot inner products.
 
 
 Covariant differential operators

@@ -27,6 +27,12 @@
   It preserves a `TwoForm` used as `sigma` for differentiation and replacement.
   Tensor scaling rejects conflicting ambient dimensions in both multiplication
   orders and in tensor division by a scalar.
+- Contractions, identity traces and projections, scalar slot pairings, and
+  `Raise` and `Lower` with no selected axes retain their typed inputs for
+  differentiation and replacement when the operation converts them to another
+  wrapper type.
+- `ContractSlot` requires contravariant typed vectors. Use `M.Raise` to obtain
+  the metric dual of a one-form before contracting.
 - `InnerProduct` is linear in the first argument and conjugates the second
   for dense and compact fields. In a complex weak form use
   `M.InnerProduct(trial, test)`. To keep a bilinear one-form contraction,
