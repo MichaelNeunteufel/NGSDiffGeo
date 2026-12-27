@@ -53,6 +53,9 @@ An opposite-variance pair then contracts through the metric tangent
 projector. ``Trace`` leaves uncontracted axes in ambient components.
 For an ambient contraction evaluated at a valid facet or edge integration
 point, select ``vb=VOL`` and choose the boundary measure separately.
+For example, pair the covariant derivative of a scalar with the metric unit
+normal using ``vb=VOL`` and integrate using the facet rule. An intrinsic
+``vb=BND`` pairing projects the normal to zero.
 
 In the double-form Green identity, project or insert the normal in the
 differentiated block only. The other block is an ambient coefficient bundle.

@@ -6,6 +6,7 @@
 #include "symbolic_expression.hpp"
 
 #include <coefficient_stdmath.hpp>
+#include <core/register_archive.hpp>
 #include <python_comp.hpp>
 #include <algorithm>
 #include <cctype>
@@ -15,6 +16,49 @@ namespace ngfem
 {
     namespace
     {
+        // A unit factor on element rules. As a coefficient node it also
+        // checks the domain when its containing expression is evaluated later.
+        class ReggeEdgeVolumeSideCF
+            : public T_CoefficientFunction<ReggeEdgeVolumeSideCF, CoefficientFunctionNoDerivative>
+        {
+            static void Check(VorB vb)
+            {
+                if (vb == BBND)
+                    throw Exception(
+                        "Regge edge algebra requires an adjacent volume element for "
+                        "ambient metric factors. Use an element-edge rule such as "
+                        "dx(element_vb=BBND).");
+            }
+
+        public:
+            ReggeEdgeVolumeSideCF() : T_CoefficientFunction(1, false) {}
+
+            string GetDescription() const override { return "ReggeEdgeVolumeSide"; }
+
+            void CheckContext(const CFContext &context) const override
+            {
+                Check(context.EvalVB());
+            }
+
+            template <typename MIR, typename T, ORDERING ORD>
+            void T_Evaluate(const MIR &rule, BareSliceMatrix<T, ORD> values) const
+            {
+                Check(rule.GetTransformation().VB());
+                values.AddSize(1, rule.Size()) = T(1.0);
+            }
+
+            using CoefficientFunction::NonZeroPattern;
+            void NonZeroPattern(const ProxyUserData &,
+                                FlatArray<FlatVector<AutoDiffDiff<1, NonZero>>>,
+                                FlatVector<AutoDiffDiff<1, NonZero>> values) const override
+            {
+                values = AutoDiffDiff<1, NonZero>(true);
+            }
+        };
+
+        ngcore::RegisterClassForArchive<ReggeEdgeVolumeSideCF, CoefficientFunction>
+            register_regge_edge_volume_side;
+
         inline int DeltaSign(int n, int k)
         {
             int exponent = n * (k + 1) + 1;
@@ -426,11 +470,6 @@ namespace ngfem
             vol[BND] = sqrt(g_tv_norm);
             g_tv = VectorFieldCF(1 / vol[BND] * tv);
 
-            shared_ptr<OneFormCoefficientFunction> g_nv_lower = OneFormCF(vol[VOL] / vol[BND] * nv);
-            g_nv = dynamic_pointer_cast<VectorFieldCoefficientFunction>(Raise(g_nv_lower));
-
-            g_F = g - TensorProduct(g_nv_lower, g_nv_lower);
-            g_F_inv = g_inv - TensorProduct(g_nv, g_nv);
             // A vertex has zero tangent space. Its volume factor is still one.
             const Array<int> point_matrix_dims{dim, dim};
             g_E = ZeroCF(point_matrix_dims);
@@ -457,11 +496,12 @@ namespace ngfem
 
             g_tv = VectorFieldCF(1 / vol[BBND] * tv);
 
-            shared_ptr<OneFormCoefficientFunction> g_nv_lower = OneFormCF(vol[VOL] / vol[BND] * nv);
-            g_nv = dynamic_pointer_cast<VectorFieldCoefficientFunction>(Raise(g_nv_lower));
-
-            g_F = g - TensorProduct(g_nv_lower, g_nv_lower);
-            g_F_inv = g_inv - TensorProduct(g_nv, g_nv);
+            // The tangent length is intrinsic. Its lowered covector and
+            // the two side frames also use the ambient volume metric.
+            const auto volume_side = is_regge ? make_shared<ReggeEdgeVolumeSideCF>() : nullptr;
+            const auto edge_ambient_inv = volume_side
+                ? ScaleCoefficientCF(g_inv, volume_side)
+                : g_inv;
 
             auto ef_tang_vec = EdgeFaceTangentialVectorsCF(3);
             cnv[0] = MakeSubTensorCoefficientFunction(ef_tang_vec, 0, {3}, {2});
@@ -470,7 +510,8 @@ namespace ngfem
             for (int i = 0; i < 2; ++i)
             {
                 auto n_euc = CrossProduct(TangentialVectorCF(dim, true), cnv[i]);
-                auto g_n = VectorFieldCF(1 / sqrt(InnerProduct(g_inv * n_euc, n_euc)) * (g_inv * n_euc));
+                auto dual_normal = edge_ambient_inv * n_euc;
+                auto g_n = VectorFieldCF(1 / sqrt(InnerProduct(dual_normal, n_euc)) * dual_normal);
                 g_nv_BBND[i] = g_n;
 
                 auto proj_tv = InnerProduct(g * g_tv, cnv[i]);
@@ -486,14 +527,33 @@ namespace ngfem
                 acos(InnerProduct(n_euc_0, n_euc_1)) - acos(InnerProduct(g * g_nv_BBND[0], g_nv_BBND[1])),
                 dim);
 
-            shared_ptr<OneFormCoefficientFunction> g_tv_lower = OneFormCF(g * g_tv);
+            const auto edge_covector = g * g_tv;
+            const auto g_tv_lower = OneFormCF(volume_side
+                ? ScaleCoefficientCF(edge_covector, volume_side)
+                : edge_covector);
             g_E = TensorProduct(g_tv_lower, g_tv_lower);
             g_E_inv = TensorProduct(g_tv, g_tv);
             P_E_g = TensorProduct(g_tv, g_tv_lower);
             P_E_g_T = TransposeCF(P_E_g);
         }
 
-        P_F_g = IdentityCF(dim) - TensorProduct(g_nv, Lower(g_nv));
+        // A Regge grid function on a boundary rule exposes only its
+        // tangential trace. The face algebra needs the full one-sided metric.
+        // Lift the metric alone so the field acted on keeps its boundary rule.
+        const bool lift_face_metric = is_regge && !is_proxy;
+        const auto face_ambient = lift_face_metric
+            ? ngcomp::MakeBoundaryFromVolumeCoefficientFunction(g)
+            : g;
+        const auto face_ambient_inv = lift_face_metric ? InverseCF(face_ambient) : g_inv;
+        const auto normal_scale = lift_face_metric
+            ? 1 / sqrt(InnerProduct(face_ambient_inv * nv, nv))
+            : vol[VOL] / vol[BND];
+        const auto normal_covector = OneFormCF(normal_scale * nv);
+        g_nv = VectorFieldCF(SymbolicMatrixProductCF(face_ambient_inv, normal_covector));
+
+        g_F = face_ambient - TensorProduct(normal_covector, normal_covector);
+        g_F_inv = face_ambient_inv - TensorProduct(g_nv, g_nv);
+        P_F_g = IdentityCF(dim) - TensorProduct(g_nv, normal_covector);
         P_F_g_T = TransposeCF(P_F_g);
     }
 

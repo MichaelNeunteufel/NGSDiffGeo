@@ -350,6 +350,9 @@ def test_regge_second_fundamental_form_on_quadratic_boundary():
     # The metric maps isometrically by (x,y) -> (x+x^2/8,y). The bottom
     # curve in those Euclidean coordinates has the signed curvature below.
     expected_curvature = -kappa / tangent_norm_squared**1.5
+    # The first component of the unnormalized tangent is one.
+    expected_dual = tangent / tangent_norm_squared
+    raised = manifold.Raise(dg.OneForm(ng.CF((1, 0))), vb=ng.BND)
     expected_sff = (
         expected_curvature
         * ng.OuterProduct(tangent_lowered, tangent_lowered)
@@ -359,6 +362,7 @@ def test_regge_second_fundamental_form_on_quadratic_boundary():
         manifold.SFF - expected_sff,
         manifold.MeanCurvature - expected_curvature,
         manifold.GeodesicCurvature - expected_curvature,
+        raised - expected_dual,
     )
     squared_error = sum(ng.InnerProduct(value, value) for value in differences)
     on_bottom = ng.IfPos(1e-12 - (ng.y - height)**2, 1, 0)

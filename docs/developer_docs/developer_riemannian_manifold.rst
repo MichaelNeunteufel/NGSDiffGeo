@@ -34,12 +34,15 @@ publishes it atomically. Keep this dispatch centralized:
 public curvature accessors must not independently reconstruct one of the three
 source paths.
 
-For Regge grid-function metrics, the second fundamental form, mean curvature
-and geodesic curvature evaluate their complete boundary expression through
-the adjacent volume element on true boundary rules. This avoids using a
-rank-deficient tangential metric trace where the full metric inverse is
-needed. Volume and element-boundary rules pass through unchanged. Proxy
-boundary assembly retains NGSolve's native proxy semantics.
+On exterior boundary rules, Regge grid-function metrics supply the full
+one-sided metric from the adjacent volume element for face metric algebra,
+the metric unit normal, and the face projector. The tensor or form operand
+of a face operation is still evaluated on its original rule. The second
+fundamental form, mean curvature, and geodesic curvature evaluate their
+complete boundary expression through the adjacent volume element. This
+avoids using a rank-deficient tangential metric trace where the full metric
+inverse is needed. Element-boundary rules already have a volume element
+context. Proxy boundary assembly retains NGSolve's native proxy semantics.
 
 The constructor retains whether the metric graph contains a trial proxy in
 ``has_trial`` for future trial-dependent dispatch. It also retains ``det_g`` as
@@ -68,7 +71,13 @@ The ``VorB`` argument selects metric data on an intrinsic stratum:
 ``BBND``
    The edge-tangential metric and inverse in 3D. The
    :ref:`edge Hodge orientation <bbnd-edge-hodge-orientation>` applies to
-   tetrahedral element edges. In 2D, a vertex has zero tangent space.
+   tetrahedral element edges. On a true 3D geometric edge, a Regge metric
+   supplies the tangential metric, so the edge density and tangential inverse
+   are available. Ambient factors such as ``G_E``, lowering, the edge
+   projector, mixed-variance pairings, and the side frames need the metric
+   from a specific volume element. Evaluate these quantities with
+   ``dx(element_vb=BBND)`` for Regge metrics.
+   In 2D, a vertex has zero tangent space.
    ``G_E`` and ``G_E_inv`` represent its metric and tangential inverse as zero
    matrices of shape ``(2, 2)`` with variance ``"11"`` and
    ``"00"``, respectively. Raising, lowering, traces and pairings with a
