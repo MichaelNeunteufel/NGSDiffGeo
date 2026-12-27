@@ -236,3 +236,31 @@ def test_curvature_linearizations_match_centered_difference(
     ) * volume
     expected_density = (np.array(plus_density(point)) - np.array(minus_density(point))) / (2 * step)
     np.testing.assert_allclose(reduced_density_derivative(point), expected_density, rtol=0, atol=1e-6)
+
+
+@pytest.mark.parametrize("change_sign", [False, True])
+def test_signed_proxy_curvature(change_sign):
+    mesh = MakeStructured3DMesh(False, nx=1, ny=1, nz=1)
+    metric = ng.GridFunction(ng.HCurlCurl(mesh, order=2))
+    metric.Set(ng.CF((1, 0, 0, 0, 1 + ng.x**2, 0, 0, 0, 1), dims=(3, 3)))
+    manifold = dg.RiemannianManifold(
+        metric.space.TrialFunction(), change_riemann_sign=change_sign
+    )
+
+    def signed_integral(component):
+        form = ng.BilinearForm(metric.space)
+        form += ng.Variation(component * ng.dx(bonus_intorder=18))
+        return form.Energy(metric.vec)
+
+    # For g = dx² + f² dy² + dz², only the xy-plane is curved.
+    # With f = sqrt(1+x²), K = -f''/f and R_xyyx = f² K by default.
+    riemann = np.pi / 4 if change_sign else -np.pi / 4
+    curvature = -0.25 - np.pi / 8
+    for component, expected in (
+        (manifold.Riemann[0, 1, 1, 0], riemann),
+        (manifold.Curvature[2, 2], curvature),
+        (manifold.Ricci[0, 0], curvature),
+        (manifold.Scalar, 2 * curvature),
+        (manifold.Einstein[2, 2], -curvature),
+    ):
+        assert signed_integral(component) == pytest.approx(expected, abs=1e-10)

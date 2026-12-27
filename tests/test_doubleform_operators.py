@@ -594,3 +594,21 @@ def test_scalar_doubleform_projection_still_validates_inputs():
         manifold.ProjectDoubleForm(scalar, normal=CF((1, 0, 0)))
     with pytest.raises(ValueError, match="dimension"):
         manifold.ProjectDoubleForm(dg.DoubleForm(CF(1), p=0, q=0, dim=3))
+
+
+def test_mixed_hessians_distinguish_derivative_order(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.6)
+    point = mesh(0.5, 0.37)
+    manifold = dg.RiemannianManifold((1 + (x - 0.5)**2)**2 * Id(2))
+    alpha = dg.DoubleForm(CF((1, 0)), p=1, q=0, dim=2)
+    beta = dg.DoubleForm(
+        CF((0, 0, 0, 1, 0, -1, 0, 0), dims=(2, 2, 2)), p=2, q=1, dim=2
+    )
+
+    # At x=1/2 the connection vanishes, but d_x Gamma^x_yy = -2
+    # and d_x Gamma^y_xy = 2. On these constant inputs the two orders
+    # give (2 beta, 0) for d and (0, 2 alpha) for delta.
+    assert manifold.MixedCovHessian(alpha)(point) == pytest.approx(beta(point), abs=1e-8)
+    assert manifold.MixedCovHessianAdjoint(beta)(point) == pytest.approx(
+        alpha(point), abs=1e-8
+    )

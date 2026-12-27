@@ -694,6 +694,19 @@ def test_volume_and_surface_gradients_on_curved_mesh(complex_scale):
     )
 
 
+def test_hessian_pickle_preserves_derivative_order(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    point = mesh(0.2, 0.3)
+    field = x**3 + y**2
+    hessian = dg.HesseCF(field, 2)
+    restored, target = pickle.loads(pickle.dumps((hessian, field)))
+
+    assert restored(point) == pytest.approx((1.2, 0, 0, 2))
+    for value in (restored.Diff(target, x * y), restored.Replace({target: x * y})):
+        assert tuple(value.dims) == (2, 2)
+        assert value(point) == pytest.approx((0, 1, 1, 0))
+
+
 def test_surface_gradient_pickle_preserves_surface_mode():
     mesh = Mesh(unit_square.GenerateMesh(maxh=0.5))
     gradient = dg.GradCF(x**2 + y**2, 2, surface=True)

@@ -1276,6 +1276,9 @@ namespace ngfem
 
         shared_ptr<TensorFieldCoefficientFunction> result;
         bool zero_connection = chr2->IsZeroCF();
+        auto connection = vb == BND && is_regge && !is_proxy && c1->Dimensions().Size() > 0
+            ? ngcomp::MakeBoundaryFromVolumeCoefficientFunction(chr2)
+            : chr2;
 
         shared_ptr<CoefficientFunction> input_cf = compile_inner
                                                        ? c1->GetFullCoefficient()
@@ -1302,7 +1305,7 @@ namespace ngfem
             auto result_cf = GradCF(input_cf, dim);
             if (!zero_connection)
                 result_cf = SymbolicSumCF(
-                    result_cf, SymbolicEinsumCF("ikj,k->ij", {chr2, input_cf}));
+                    result_cf, SymbolicEinsumCF("ikj,k->ij", {connection, input_cf}));
             result = TensorFieldCF(result_cf, "10");
         }
 
@@ -1314,7 +1317,7 @@ namespace ngfem
                 result_cf = SymbolicSumCF(
                     result_cf,
                     ScaleCoefficientCF(
-                        SymbolicEinsumCF("ijk,k->ij", {chr2, input_cf}),
+                        SymbolicEinsumCF("ijk,k->ij", {connection, input_cf}),
                         make_shared<ConstantCoefficientFunction>(-1.0)));
             result = TensorFieldCF(result_cf, "11");
         }
@@ -1338,7 +1341,7 @@ namespace ngfem
                     {
                         // covariant
                         string einsum_signature = ToString(new_char) + signature[i] + tmp_signature[i] + "," + tmp_signature + "->" + new_char + signature;
-                        auto term = SymbolicEinsumCF(einsum_signature, {chr2, input_cf});
+                        auto term = SymbolicEinsumCF(einsum_signature, {connection, input_cf});
                         result_cf = SymbolicSumCF(
                             result_cf,
                             ScaleCoefficientCF(term, make_shared<ConstantCoefficientFunction>(-1.0)));
@@ -1348,7 +1351,7 @@ namespace ngfem
                         // contravariant
                         string einsum_signature = ToString(new_char) + tmp_signature[i] + signature[i] + "," + tmp_signature + "->" + new_char + signature;
                         result_cf = SymbolicSumCF(
-                            result_cf, SymbolicEinsumCF(einsum_signature, {chr2, input_cf}));
+                            result_cf, SymbolicEinsumCF(einsum_signature, {connection, input_cf}));
                     }
                 }
             }

@@ -240,6 +240,24 @@ def test_pickling_reconstructs_internal_tensorfield_expression_nodes(
     assert l2_inner(restored_alternation, alternation, mesh) < 1e-12
 
 
+def test_complex_pairing_pickle_preserves_metric_axis(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    point = mesh(0.2, 0.3)
+    t = Parameter(2)
+    manifold = dg.RiemannianManifold(CF((t, 0, 0, 1), dims=(2, 2)))
+    entry = CF((0, 1, 0, 0), dims=(2, 2))
+    left = dg.TensorField((1 + 2j) * entry, "00")
+    right = dg.TensorField((2 + 1j) * entry, "01")
+    pairing = manifold.InnerProduct(left, right)
+
+    # Only the first axis uses g. The pairing is t (1+2i) (2-i).
+    restored, parameter, operand = pickle.loads(pickle.dumps((pairing, t, right)))
+    assert restored(point) == pytest.approx(8 + 6j)
+    assert restored.Replace({parameter: CF(4)})(point) == pytest.approx(16 + 12j)
+    assert restored.Diff(parameter, CF(1))(point) == pytest.approx(4 + 3j)
+    assert restored.Diff(operand, 1j * entry)(point) == pytest.approx(4 - 2j)
+
+
 def test_one_form_surface_gradient_pickle_and_replace(make_unit_square_mesh):
     mesh = make_unit_square_mesh()
     amplitude = Parameter(2)
