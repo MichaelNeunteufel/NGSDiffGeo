@@ -420,6 +420,31 @@ def test_intrinsic_covariant_derivative_on_curved_edge(reverse_numbering):
             )
 
 
+def test_edge_derivative_retains_scalar_operand():
+    mesh, kappa, on_edge = _curved_tetrahedron_edge_mesh()
+    manifold = dg.RiemannianManifold(Id(3))
+    field = dg.ScalarField(x**2, dim=3)
+    direction = dg.ScalarField(x**3 - 2 * x, dim=3)
+    derivative = manifold.CovDerivative(field, vb=BBND)
+
+    # The differential of x on this edge is the metric dual of t / |t|^2.
+    tangent = CF((1, kappa * x, 0))
+    edge_dx = tangent / InnerProduct(tangent, tangent)
+    expected = (3 * x**2 - 2) * edge_dx
+    measure = dx(element_vb=BBND, bonus_intorder=8)
+    assert Integrate(on_edge * measure, mesh) > 2
+    for changed in (
+        derivative.Diff(field, direction),
+        derivative.Replace({field: direction}),
+    ):
+        assert changed.covariant_indices == "1"
+        assert tuple(changed.dims) == (3,)
+        error = changed - expected
+        residual = InnerProduct(error, error) * on_edge * measure
+        values = Integrate(residual, mesh, element_wise=True)
+        assert tuple(values) == pytest.approx((0, 0), abs=1e-14)
+
+
 @pytest.mark.parametrize(
     "curved",
     [True, False],

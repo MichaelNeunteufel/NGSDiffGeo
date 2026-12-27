@@ -3,14 +3,17 @@ import pytest
 from ngsolve import (
     BND,
     BilinearForm,
+    CF,
     Grad,
     GridFunction,
     H1,
     InnerProduct,
+    LinearForm,
     Mesh,
     Norm,
     Parameter,
     SymbolicBFI,
+    SymbolicLFI,
     Variation,
     dx,
     x,
@@ -245,6 +248,25 @@ def test_hessecf_pure_coefficient_function_matches_polynomial_hessian():
     assert values[3] == pytest.approx(2 * 0.2**3, abs=1e-11)
 
 
+def test_exact_hessian_rebuilds_with_spatial_direction(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.5)
+    point = mesh(0.2, 0.3)
+    amplitude = Parameter(2)
+    hessian = ngd.HesseCF(amplitude * (x * y + y**2), 2)
+    assert any(
+        "ExactSpatialDerivativeCF" in name for name in ngd.CFStats(hessian)["types"]
+    )
+
+    # The direction x participates in both derivatives of x**2*y + x*y**2.
+    for result in (hessian.Diff(amplitude, x), hessian.Replace({amplitude: x})):
+        assert tuple(result.dims) == (2, 2)
+        assert result(point) == pytest.approx((0.6, 1, 1, 0.4), rel=0, abs=1e-13)
+
+    # A direction at the Hessian node itself is already a matrix.
+    direction = CF((1, 2, 3, 4), dims=(2, 2))
+    assert hessian.Diff(hessian, direction)(point) == pytest.approx((1, 2, 3, 4))
+
+
 def test_hessecf_pure_gridfunction_smoke():
     mesh, fes = _mesh_and_space()
     g = GridFunction(fes)
@@ -274,6 +296,28 @@ def test_gradcf_and_hessecf_boundary_operators_smoke():
     for i in range(2):
         for j in range(2):
             _assert_zero_form(fes, (hesse_boundary[i, j] - native_hesse[i, j]) * v, vb=BND)
+
+
+def test_surface_chain_rule_on_test_function_and_its_gradient(make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.5)
+    space = H1(mesh, order=2)
+    v = space.TestFunction()
+    gradient = v.Operator("Gradboundary")
+    expression = v + gradient[0] + 2 * gradient[1]
+    result = ngd.GradCF(expression, 2, surface=True)
+    assert tuple(result.dims) == (2,)
+
+    # On horizontal edges the x component is 2*x + 3*y + 2.
+    # On vertical edges the y component is 3*x + 10*y + 20.
+    state = GridFunction(space)
+    state.Set(x**2 + 3 * x * y + 5 * y**2)
+    for axis, expected in enumerate((9, 53)):
+        form = LinearForm(space)
+        form += SymbolicLFI(result[axis], BND, simd_evaluate=False)
+        form.Assemble()
+        assert InnerProduct(form.vec, state.vec) == pytest.approx(
+            expected, rel=0, abs=1e-10
+        )
 
 
 def test_gradcf_tensor_valued_h1_proxy_prepends_derivative_index():
