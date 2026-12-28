@@ -536,9 +536,45 @@ namespace
         RequireSameValues(second, ConstantCF(-4.0), "wrong second minor derivative");
     }
 
+    void TestCompactMetricProductRules()
+    {
+        using namespace ngfem::kforms_internal;
+
+        auto t = make_shared<ParameterCoefficientFunction<double>>(4.0);
+        auto diagonal = MakeVectorialCoefficientFunction(
+            Array<shared_ptr<CoefficientFunction>>{
+                t, ConstantCF(0.0), ConstantCF(0.0), ConstantCF(1.0)})
+            ->Reshape(Array<int>{2, 2});
+
+        // Differentiate the independent components. The public Hodge
+        // derivative uses a dense expression instead of the compact map.
+        RiemannianManifold manifold(diagonal);
+        auto dx = KFormFromIndependentCF(ConstantVector({1.0, 0.0}), 1, 2);
+        auto star = HodgeStar(dx, manifold);
+        auto hodge = TryGetCompactView(*star);
+        Require(hodge.has_value(), "expected compact Hodge output");
+        // star(dx) = dy / sqrt(t), with contributions from volume and inverse.
+        auto direction = ConstantCF(1.0);
+        RequireSameValues(hodge->independent->Diff(t.get(), direction),
+                          ConstantVector({0.0, -1.0 / 16.0}),
+                          "wrong compact Hodge metric derivative");
+
+        // With diag(t, 1) as inverse metric and t dx tensor dx as input,
+        // the trace is t^2. Both terms in the product rule contribute t.
+        auto form = DoubleFormFromIndependentCF(
+            t * ConstantVector({1.0, 0.0, 0.0, 0.0}), 1, 1, 2);
+        auto trace = TraceDoubleFormWithMetric(form, diagonal);
+        auto view = TryGetCompactView(*trace);
+        Require(view.has_value(), "expected compact trace output");
+        RequireSameValues(view->independent->Diff(t.get(), direction),
+                          ConstantCF(8.0)->Reshape(Array<int>{1}),
+                          "wrong compact trace product rule");
+    }
+
     void TestCompactKFormSymbolics()
     {
         TestInducedMetricDerivatives();
+        TestCompactMetricProductRules();
         using namespace ngfem::kforms_internal;
 
         auto compact_a = KFormFromIndependentCF(

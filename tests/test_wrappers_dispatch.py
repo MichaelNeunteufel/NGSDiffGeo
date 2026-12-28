@@ -274,7 +274,7 @@ def test_wedgepower_requires_11_doubleform():
         dg.WedgePower(df, 2)
 
 
-def test_slot_inner_product_forms_false_matches_method(make_unit_square_mesh, rm_euclidean_2d):
+def test_slot_inner_product_normalization(make_unit_square_mesh, rm_euclidean_2d):
     mesh = make_unit_square_mesh(maxh=0.3)
     rm = rm_euclidean_2d
 
@@ -285,7 +285,12 @@ def test_slot_inner_product_forms_false_matches_method(make_unit_square_mesh, rm
     function_out = dg.slot_inner_product(df, rm, forms=False)
     method_out = rm.SlotInnerProduct(df, forms=False)
 
-    assert l2_error(function_out, method_out, mesh) == pytest.approx(0)
+    # Both ordered index pairs contribute to the full contraction.
+    expected = x * (1 + y)
+    assert l2_error(function_out, 2 * expected, mesh) == pytest.approx(0)
+    assert l2_error(method_out, 2 * expected, mesh) == pytest.approx(0)
+    normalized = rm.SlotInnerProduct(df, forms=True)
+    assert l2_error(normalized, expected, mesh) == pytest.approx(0)
 
 
 def test_projectdoubleform_rejects_invalid_string_mode(rm_euclidean_2d):
