@@ -2610,9 +2610,6 @@ class RiemannianManifold(_CPP_RiemannianManifold):
             return as_doubleform(
                 out, p=out.degree_left, q=out.degree_right, dim=self.dim
             )
-        if isinstance(tf, (DoubleForm, _CPP_DoubleForm)):
-            if tf.degree_left == 1 and tf.degree_right == 1:
-                return as_doubleform(out, p=1, q=1, dim=self.dim)
         return as_tensorfield(out)
 
     def s(self, tf, vb=None):
@@ -2633,9 +2630,6 @@ class RiemannianManifold(_CPP_RiemannianManifold):
             return as_doubleform(
                 out, p=out.degree_left, q=out.degree_right, dim=self.dim
             )
-        if isinstance(tf, (DoubleForm, _CPP_DoubleForm)):
-            if tf.degree_left == 1 and tf.degree_right == 1:
-                return as_doubleform(out, p=1, q=1, dim=self.dim)
         return as_tensorfield(out)
 
 

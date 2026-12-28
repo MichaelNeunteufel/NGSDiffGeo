@@ -302,6 +302,8 @@ namespace ngfem
             return DoubleFormCF(field, 0, 0, dim);
         }
 
+        enum class BlockSide { Left, Right };
+
         enum class CovOp
         {
             Exterior,
@@ -310,16 +312,16 @@ namespace ngfem
 
         shared_ptr<DoubleFormCoefficientFunction> CovExteriorOrCodiff(const RiemannianManifold &M,
                                                                       shared_ptr<DoubleFormCoefficientFunction> tf,
-                                                                      int slot,
+                                                                      BlockSide side,
                                                                       CovOp op,
                                                                       VorB vb,
                                                                       bool compile_inner)
         {
             const char *name = nullptr;
             if (op == CovOp::Exterior)
-                name = (slot == 0) ? "CovExteriorDerivative1" : "CovExteriorDerivative2";
+                name = (side == BlockSide::Left) ? "CovExteriorDerivative1" : "CovExteriorDerivative2";
             else
-                name = (slot == 0) ? "CovCodifferential1" : "CovCodifferential2";
+                name = (side == BlockSide::Left) ? "CovCodifferential1" : "CovCodifferential2";
 
             if (!tf)
                 throw Exception(string(name) + ": input must be non-null");
@@ -333,21 +335,18 @@ namespace ngfem
             int dim = M.Dimension();
             int intrinsic_dim = dim - int(vb);
 
-            if (slot != 0 && slot != 1)
-                throw Exception(string(name) + ": slot must be 0/1 or 'left'/'right'");
-
-            const int degree = slot == 0 ? p : q;
+            const int degree = side == BlockSide::Left ? p : q;
             const bool is_complex = tf->IsComplex();
             if (op == CovOp::Exterior && degree + 1 > intrinsic_dim)
                 return kforms_internal::ZeroDoubleFormWithScalarType(
-                    p + (slot == 0), q + (slot == 1), dim, is_complex);
+                    p + (side == BlockSide::Left), q + (side == BlockSide::Right), dim, is_complex);
             if (op == CovOp::Codifferential)
             {
                 if (degree == 0)
                     return kforms_internal::ZeroDoubleFormWithScalarType(p, q, dim, is_complex);
                 if (intrinsic_dim == 0)
                     return kforms_internal::ZeroDoubleFormWithScalarType(
-                        p - (slot == 0), q - (slot == 1), dim, is_complex);
+                        p - (side == BlockSide::Left), q - (side == BlockSide::Right), dim, is_complex);
             }
 
             auto cov_der = M.CovDerivative(tf, vb, compile_inner);
@@ -364,7 +363,7 @@ namespace ngfem
             {
                 int total = p + q + 1;
 
-                if (slot == 0)
+                if (side == BlockSide::Left)
                 {
                     auto alt = BlockAlternationByPermutationCF(cov_der, total, 0, p + 1);
                     double scale = 1.0 / double(Factorial(p));
@@ -389,7 +388,7 @@ namespace ngfem
                 return project_if_needed(DoubleFormCF(out, p, q + 1, dim));
             }
 
-            if (slot == 0)
+            if (side == BlockSide::Left)
             {
                 auto traced = M.Trace(cov_der, 0, 1, vb);
                 auto out = ScaleCoefficientCF(
@@ -1199,22 +1198,22 @@ namespace ngfem
 
     shared_ptr<DoubleFormCoefficientFunction> RiemannianManifold::CovExteriorDerivative1(shared_ptr<DoubleFormCoefficientFunction> tf, VorB vb, bool compile_inner) const
     {
-        return CovExteriorOrCodiff(*this, tf, 0, CovOp::Exterior, vb, compile_inner);
+        return CovExteriorOrCodiff(*this, tf, BlockSide::Left, CovOp::Exterior, vb, compile_inner);
     }
 
     shared_ptr<DoubleFormCoefficientFunction> RiemannianManifold::CovExteriorDerivative2(shared_ptr<DoubleFormCoefficientFunction> tf, VorB vb, bool compile_inner) const
     {
-        return CovExteriorOrCodiff(*this, tf, 1, CovOp::Exterior, vb, compile_inner);
+        return CovExteriorOrCodiff(*this, tf, BlockSide::Right, CovOp::Exterior, vb, compile_inner);
     }
 
     shared_ptr<DoubleFormCoefficientFunction> RiemannianManifold::CovCodifferential1(shared_ptr<DoubleFormCoefficientFunction> tf, VorB vb, bool compile_inner) const
     {
-        return CovExteriorOrCodiff(*this, tf, 0, CovOp::Codifferential, vb, compile_inner);
+        return CovExteriorOrCodiff(*this, tf, BlockSide::Left, CovOp::Codifferential, vb, compile_inner);
     }
 
     shared_ptr<DoubleFormCoefficientFunction> RiemannianManifold::CovCodifferential2(shared_ptr<DoubleFormCoefficientFunction> tf, VorB vb, bool compile_inner) const
     {
-        return CovExteriorOrCodiff(*this, tf, 1, CovOp::Codifferential, vb, compile_inner);
+        return CovExteriorOrCodiff(*this, tf, BlockSide::Right, CovOp::Codifferential, vb, compile_inner);
     }
 
     shared_ptr<TensorFieldCoefficientFunction> RiemannianManifold::CovDerivative(shared_ptr<TensorFieldCoefficientFunction> c1, VorB vb, bool compile_inner) const
@@ -1757,16 +1756,10 @@ namespace ngfem
             return ScalarFieldCF(
                 ScaleCoefficientCF(tf, make_shared<ConstantCoefficientFunction>(1.0)), dim);
 
-        auto res = Trace(tf, size_t(p), vb);
-        if (auto sf = dynamic_pointer_cast<ScalarFieldCoefficientFunction>(res))
-        {
-            if (!forms)
-                return sf;
-            double scale = 1.0 / double(Factorial(p));
-            return ScalarFieldCF(
-                ScaleCoefficientCF(sf, make_shared<ConstantCoefficientFunction>(scale)), dim);
-        }
-        auto out = ScalarFieldCF(res, dim);
+        // Tracing both blocks to degree zero always yields a scalar field.
+        auto out = dynamic_pointer_cast<ScalarFieldCoefficientFunction>(Trace(tf, size_t(p), vb));
+        if (!out)
+            throw Exception("SlotInnerProduct: expected a scalar after full trace");
         if (!forms)
             return out;
         double scale = 1.0 / double(Factorial(p));
@@ -1819,54 +1812,26 @@ namespace ngfem
             if (mode == 0)
                 return;
 
-            int count = (slot == 0) ? p : q;
-            if (count == 0)
+            int &degree = (slot == 0) ? p : q;
+            // Left insertion changes the starting index of the right block.
+            const size_t start = (slot == 0) ? 0 : size_t(p);
+            const size_t end = start + size_t(degree);
+            if (mode == 1 || mode == 3)
             {
-                if (mode == 2 || mode == 4)
-                    throw Exception("ProjectDoubleForm: cannot contract empty slot");
+                const auto &projector = (mode == 1) ? proj : edge_proj;
+                for (size_t i = start; i < end; ++i)
+                    current = ApplyProjectorToIndex(current, projector, i);
                 return;
             }
 
-            size_t start = (slot == 0) ? 0 : size_t(p);
-
-            if (mode == 2)
-            {
-                current = Contraction(current, n, start);
-                if (slot == 0)
-                    --p;
-                else
-                    --q;
-                return;
-            }
-
-            if (mode == 1)
-            {
-                for (size_t i = start; i < start + size_t(count); ++i)
-                    current = ApplyProjectorToIndex(current, proj, i);
-                return;
-            }
-
-            if (mode == 3)
-            {
-                for (size_t i = start; i < start + size_t(count); ++i)
+            // The remaining validated modes insert a normal (2) or conormal (4).
+            if (degree == 0)
+                throw Exception("ProjectDoubleForm: cannot contract empty slot");
+            if (mode == 4 && project_remaining)
+                for (size_t i = start + 1; i < end; ++i)
                     current = ApplyProjectorToIndex(current, edge_proj, i);
-                return;
-            }
-
-            if (mode == 4)
-            {
-                if (project_remaining)
-                    for (size_t i = start + 1; i < start + size_t(count); ++i)
-                        current = ApplyProjectorToIndex(current, edge_proj, i);
-                current = Contraction(current, conormal, start);
-                if (slot == 0)
-                    --p;
-                else
-                    --q;
-                return;
-            }
-
-            throw Exception("ProjectDoubleForm: unreachable projection mode");
+            current = Contraction(current, mode == 2 ? n : conormal, start);
+            --degree;
         };
 
         apply_slot(0, left_mode);
@@ -2278,14 +2243,18 @@ void ExportRiemannianManifold(py::module_ m)
              { return self->CovDef(tf); }, "Covariant Def (symmetric derivative) of a 1-form", py::arg("tf"))
         .def("CovRot", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf)
              { return self->CovRot(tf); }, "Covariant rot of a TensorField of maximal order 1 in 2D. Returns a contravariant tensor field.", py::arg("tf"))
-        .def("CovDiv", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf, VorB vb)
-             { return self->CovDivergence(tf, vb); }, "Covariant divergence of a TensorField", py::arg("tf"), py::arg("vb") = VOL)
+        // A DoubleForm is also a TensorField. Resolve it first, including
+        // the positional region overload before the generic slot argument.
+        .def("CovDiv", [](shared_ptr<RiemannianManifold> self, shared_ptr<DoubleFormCoefficientFunction> tf, VorB vb)
+             { return self->CovDivergence(tf, 0, vb); }, "Covariant divergence in the left block", py::arg("tf"), py::arg("vb"))
         .def("CovDiv", [parse_slot](shared_ptr<RiemannianManifold> self, shared_ptr<DoubleFormCoefficientFunction> tf, py::object slot, VorB vb)
              {
                  int slot_id = parse_slot(slot, "CovDiv");
                  if (slot_id != 0 && slot_id != 1)
                      throw Exception("CovDiv: slot must be 0/1 or 'left'/'right'");
                  return self->CovDivergence(tf, slot_id, vb); }, "Covariant divergence of a DoubleForm in a selected slot", py::arg("tf"), py::arg("slot") = "left", py::arg("vb") = VOL)
+        .def("CovDiv", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf, VorB vb)
+             { return self->CovDivergence(tf, vb); }, "Covariant divergence of a TensorField", py::arg("tf"), py::arg("vb") = VOL)
         .def("Trace", [](shared_ptr<RiemannianManifold> self, shared_ptr<DoubleFormCoefficientFunction> tf, size_t l, VorB vb)
              { return self->Trace(tf, l, vb); }, "Trace of DoubleForm: contract first l left/right slots (l=0 returns input).", py::arg("tf"), py::arg("l") = 1, py::arg("vb") = VOL)
         .def("TraceSigma", [](shared_ptr<RiemannianManifold> self, shared_ptr<DoubleFormCoefficientFunction> tf, shared_ptr<DoubleFormCoefficientFunction> sigma, VorB vb)
@@ -2298,14 +2267,24 @@ void ExportRiemannianManifold(py::module_ m)
              { return self->Contraction(tf, vf, slot); }, "Contraction of TensorField with a VectorField at given slot. Default slot is the first.", py::arg("tf"), py::arg("vf"), py::arg("slot") = 0)
         .def("Transpose", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf, size_t index1, size_t index2)
              { return self->Transpose(tf, index1, index2); }, "Transpose of TensorField for given indices. Default indices are first and second.", py::arg("tf"), py::arg("index1") = 0, py::arg("index2") = 1)
+        .def("S", [](shared_ptr<RiemannianManifold> self, shared_ptr<DoubleFormCoefficientFunction> tf, VorB vb)
+             {
+                 // Other bidegrees retain the rank-two tensor interpretation.
+                 if (tf && (tf->LeftDegree() != 1 || tf->RightDegree() != 1))
+                     throw py::next_overload();
+                 return self->S_op(tf, vb);
+             }, "S operator on (1,1) double forms preserving the double-form type.", py::arg("tf"), py::arg("vb") = VOL)
         .def("S", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf, VorB vb)
              { return self->S_op(tf, vb); }, "S operator subtracting the trace.", py::arg("tf"), py::arg("vb") = VOL)
-        .def("S", [](shared_ptr<RiemannianManifold> self, shared_ptr<DoubleFormCoefficientFunction> tf, VorB vb)
-             { return self->S_op(tf, vb); }, "S operator on (1,1) double forms preserving the double-form type.", py::arg("tf"), py::arg("vb") = VOL)
         .def("s", [](shared_ptr<RiemannianManifold> self, shared_ptr<DoubleFormCoefficientFunction> tf, VorB vb)
              { return self->s_op(tf, vb); }, "s operator for double forms: (p,q) -> (p+1,q-1)", py::arg("tf"), py::arg("vb") = VOL)
-        .def("J", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf, VorB vb)
-             { return self->J_op(tf, vb); }, "J operator subtracting half the trace.", py::arg("tf"), py::arg("vb") = VOL)
         .def("J", [](shared_ptr<RiemannianManifold> self, shared_ptr<DoubleFormCoefficientFunction> tf, VorB vb)
-             { return self->J_op(tf, vb); }, "J operator on (1,1) double forms preserving the double-form type.", py::arg("tf"), py::arg("vb") = VOL);
+             {
+                 // Other bidegrees retain the rank-two tensor interpretation.
+                 if (tf && (tf->LeftDegree() != 1 || tf->RightDegree() != 1))
+                     throw py::next_overload();
+                 return self->J_op(tf, vb);
+             }, "J operator on (1,1) double forms preserving the double-form type.", py::arg("tf"), py::arg("vb") = VOL)
+        .def("J", [](shared_ptr<RiemannianManifold> self, shared_ptr<TensorFieldCoefficientFunction> tf, VorB vb)
+             { return self->J_op(tf, vb); }, "J operator subtracting half the trace.", py::arg("tf"), py::arg("vb") = VOL);
 }

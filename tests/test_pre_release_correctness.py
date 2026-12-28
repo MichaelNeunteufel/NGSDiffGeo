@@ -288,6 +288,28 @@ def test_complex_intrinsic_mixed_facet_pairing(make_unit_cube_mesh):
     assert average(real_graph.Replace({real_covector: covector}).Compile()) == pytest.approx(expected)
 
 
+@pytest.mark.parametrize(
+    "vb, complex_side",
+    [(ng.BND, None), (ng.BND, "right"), (ng.BBND, "left")],
+)
+def test_max_rank_structural_zero_pairing_type(vb, complex_side, make_unit_square_mesh):
+    mesh = make_unit_square_mesh(maxh=0.7)
+    manifold = dg.RiemannianManifold(ng.Id(2))
+    zero = ng.ZeroCF((2,) * 52)
+    left = dg.TensorField(zero, "1" * 52)
+    right = dg.TensorField(zero, "0" * 52)
+    if complex_side == "left":
+        left = 1j * left
+    if complex_side == "right":
+        right = 1j * right
+
+    pair = manifold.InnerProduct(left, right, vb=vb)
+    assert tuple(pair.dims) == ()
+    assert pair.is_complex == (complex_side is not None)
+    region = mesh.Boundaries(".*") if vb == ng.BND else mesh.BBoundaries(".*")
+    assert ng.Integrate(pair, mesh, definedon=region) == 0
+
+
 @pytest.mark.parametrize("rank", [27, 52])
 def test_mixed_boundary_structural_zeros_fit_tensor_label_budget(rank, make_unit_square_mesh):
     mesh = make_unit_square_mesh(maxh=0.7)

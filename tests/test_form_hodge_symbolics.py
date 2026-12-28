@@ -262,6 +262,25 @@ def test_doubleform_shared_scalar_dependencies(
     )
 
 
+def test_compact_hodge_shared_anisotropic_parameter(make_unit_cube_mesh):
+    mesh = make_unit_cube_mesh(maxh=0.8)
+    point = mesh(0.21, 0.31, 0.41)
+    t = Parameter(4)
+    manifold = dg.RiemannianManifold(CF((t, 0, 0, 0, 1, 0, 0, 0, 1), dims=(3, 3)))
+    form = dg.ScalarField(t, dim=3) * _basis_form(3, (0,))
+    result = dg.star(form, manifold)
+    derivative = result.Diff(t, CF(1))
+    compiled = derivative.Compile(realcompile=False)
+
+    # For g = diag(t, 1, 1), star(t dx) = sqrt(t) dy wedge dz.
+    basis = np.array([0, 0, 0, 0, 0, 1, 0, -1, 0])
+    for root in (2, 3):
+        t.Set(root**2)
+        assert result(point) == pytest.approx(root * basis, rel=0, abs=1e-12)
+        for value in (derivative, compiled):
+            assert value(point) == pytest.approx(basis / (2 * root), rel=0, abs=1e-12)
+
+
 @pytest.mark.parametrize(("dim", "degree"), _FORM_DEGREES)
 def test_compact_kform_hodge_symbolic_contract(
     dim, degree, make_unit_square_mesh, make_unit_cube_mesh

@@ -199,6 +199,14 @@ Selected Python overloads
        ``CovDiv(tf, vb_positional)``. The default stratum is ``VOL``.
        The 3D edge tensor derivative requires a proxy-free tetrahedral
        parent element. Concrete block derivatives on 3D edges are unsupported.
+       On a double form, omitting the slot selects the left block even
+       when it is empty. The Python wrapper returns a formal zero in
+       that case. The native binding raises an exception for an empty
+       selected block.
+   * - ``S(tf, vb=None)`` and ``J(tf, vb=None)``
+     - Both Python interfaces preserve the double-form type for bidegree
+       ``(1,1)``. Inputs of bidegree ``(2,0)`` or ``(0,2)`` use the
+       covariant rank-two tensor overload and return a tensor field.
    * - ``ProjectDoubleForm(tf, left="none", right="none", normal=None, conormal=None, project_remaining=True)``
      - Double forms, typed scalars and formal double-form zeros. Each
        block accepts ``none``, ``F`` (facet), ``n`` (normal insertion),

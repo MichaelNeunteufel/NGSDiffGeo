@@ -43,6 +43,7 @@ namespace
         ExpectException([&] {
             manifold.ProjectDoubleForm(scalar_double, 99, 0);
         });
+        ExpectException([&] { manifold.ProjectDoubleForm(scalar_double, 0, 2); });
         ExpectException([&] { manifold.Trace(scalar_double, 0, VorB(99)); });
         ExpectException([&] {
             manifold.TraceSigma(scalar_double, sigma, VorB(99));
@@ -61,6 +62,15 @@ namespace
         ExpectException([&] { manifold.Transpose(null_tensor); });
         ExpectException([&] { manifold.S_op(null_tensor); });
         ExpectException([&] { manifold.J_op(null_tensor); });
+
+        // The typed C++ overloads are restricted to bidegree (1, 1).
+        auto left = DoubleFormCF(ZeroCF(Array<int>{2, 2}), 2, 0, 2);
+        auto right = DoubleFormCF(ZeroCF(Array<int>{2, 2}), 0, 2, 2);
+        for (auto form : {left, right})
+        {
+            ExpectException([&] { manifold.S_op(form); });
+            ExpectException([&] { manifold.J_op(form); });
+        }
 
         ExpectException([&] { manifold.GetVolumeForm(VorB(99)); });
     }
