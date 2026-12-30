@@ -6,10 +6,9 @@ Build this development checkout from source with CMake. Package publication
 is paused pending qualification with corrected official upstream wheels.
 
 The development build uses NGSolve and Netgen's nanobind bindings. The
-provisional binary pins are NGSolve 6.2.2608.post523.dev0 and Netgen
-6.2.2608.post153.dev0. The dependency index currently excludes that Netgen
-version on the release interpreters. Use the pinned source SDK below for
-development builds.
+binary qualification pins are NGSolve 6.2.2608.post508.dev0 and Netgen
+6.2.2608.post150.dev0. Use the pinned source SDK below for development
+builds against the source CI baseline.
 
 Python pickles depend on the upstream SDK and its Python bindings.
 Keep the original environment for reading archives created with a

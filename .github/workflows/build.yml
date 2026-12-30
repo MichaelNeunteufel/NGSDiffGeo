@@ -446,6 +446,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y catch2 ninja-build
           regression="$RUNNER_TEMP/blocked-gradient"
+          # The Python import preloads OpenBLAS. Standalone executables
+          # need the shared libraries accessible under their ELF SONAMEs.
+          blas_dir=$(python -c 'from importlib.util import find_spec; from pathlib import Path; print(Path(find_spec("ngsolve_openblas").origin).parent)')
+          soname_dir="$RUNNER_TEMP/blocked-gradient-libs"
+          mkdir -p "$soname_dir"
+          for library in "$blas_dir"/lib*.so*; do
+            soname=$(readelf -d "$library" | sed -n 's/.*(SONAME).*\[\(.*\)\].*/\1/p')
+            test -n "$soname"
+            ln -s "$library" "$soname_dir/$soname"
+          done
+          export LD_LIBRARY_PATH="$soname_dir:${LD_LIBRARY_PATH:-}"
           cmake -S tests/blocked_gradient -B "$regression" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE="$(command -v python)"
           cmake --build "$regression"

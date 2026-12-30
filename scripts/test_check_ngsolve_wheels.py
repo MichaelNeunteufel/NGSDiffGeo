@@ -88,6 +88,6 @@ def test_abi3_wheel_respects_index_python_bounds():
 def test_package_build_and_runtime_use_the_same_nanobind_pair():
     project = _read_toml(Path(__file__).resolve().parents[1] / "pyproject.toml")
     ngsolve = upstream_requirement(project, "ngsolve")
-    assert ngsolve.specifier == "==6.2.2608.post523.dev0"
-    assert Version("6.2.2608.post508.dev0") not in ngsolve.specifier
-    assert upstream_requirement(project, "netgen-mesher").specifier == "==6.2.2608.post153.dev0"
+    assert ngsolve.specifier == "==6.2.2608.post508.dev0"
+    assert Version("6.2.2608.post523.dev0") not in ngsolve.specifier
+    assert upstream_requirement(project, "netgen-mesher").specifier == "==6.2.2608.post150.dev0"
